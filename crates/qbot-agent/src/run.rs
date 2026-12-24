@@ -434,7 +434,7 @@ impl Run<'_> {
         let ok = |item: &Executed| item.result.outcome == Outcome::Ok;
         let failed: Vec<&str> = executed
             .iter()
-            .filter(|item| !ok(item))
+            .filter(|item| !ok(item) && item.result.outcome != Outcome::Skipped)
             .map(|item| item.name.as_str())
             .collect();
         let ends_run = failed.is_empty() && executed.iter().any(|item| item.ends_run);

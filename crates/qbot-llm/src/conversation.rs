@@ -110,6 +110,7 @@ impl Renderer for PlainRenderer {
             Outcome::Ok => None,
             Outcome::Error(kind) => Some(format!("[error: {kind:?}]")),
             Outcome::Refused(reason) => Some(format!("[refused: {reason:?}]")),
+            Outcome::Skipped => Some("[skipped]".to_owned()),
             Outcome::Interrupted => Some("[interrupted: effect unknown]".to_owned()),
         }
     }
@@ -240,7 +241,7 @@ fn lower_result(result: &ToolResult, renderer: &dyn Renderer) -> ToolOutput {
     let status = match result.outcome {
         Outcome::Ok => ToolStatus::Ok,
         Outcome::Error(_) => ToolStatus::Error,
-        Outcome::Refused(_) => ToolStatus::Refused,
+        Outcome::Refused(_) | Outcome::Skipped => ToolStatus::Refused,
         Outcome::Interrupted => ToolStatus::Interrupted,
     };
     let mut content = Vec::new();

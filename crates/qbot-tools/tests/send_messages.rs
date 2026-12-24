@@ -8,13 +8,12 @@ use qbot_context::{ErrorKind, Outcome, RefusalReason, RunEnd};
 use qbot_core::AccountId;
 use serde_json::json;
 
-/// One model turn making `calls`, then done; returns the results the model saw.
+/// One model turn for each of `calls` (a failed one stops the writes after it in its turn), then
+/// done; returns the results the model saw.
 async fn try_calls(r: &Rig, calls: Vec<serde_json::Value>) -> Vec<qbot_context::ToolResult> {
-    let mut turn = qbot_llm::fake::FakeReply::new();
     for args in calls {
-        turn = turn.call("send_messages", args);
+        r.fake.push(reply(call("send_messages", args)));
     }
-    r.fake.push(reply(turn));
     r.fake.push(done());
     r.ask(1, 1, "hello bot").await;
     r.last_run_results()
@@ -269,11 +268,9 @@ async fn only_a_message_that_may_be_in_the_group_counts_as_sent() {
     for i in 0..4 {
         calls.push(send(&i.to_string()));
     }
-    let mut turn = qbot_llm::fake::FakeReply::new();
     for args in calls {
-        turn = turn.call("send_messages", args);
+        r.fake.push(reply(call("send_messages", args)));
     }
-    r.fake.push(reply(turn));
     r.fake.push(done());
     for _ in 0..4 {
         r.world
@@ -325,17 +322,6 @@ async fn batch(r: &Rig, messages: &[&str]) -> qbot_agent::RunReport {
     r.fake.push(reply(send_and_end(messages)));
     r.fake.push(done());
     r.ask(1, 1, "tell me about it").await
-}
-
-fn texts(r: &Rig) -> Vec<String> {
-    r.world
-        .sent()
-        .iter()
-        .map(|segments| match segments.as_slice() {
-            [OutSegment::Text(text)] => text.clone(),
-            other => format!("{other:?}"),
-        })
-        .collect()
 }
 
 #[tokio::test]

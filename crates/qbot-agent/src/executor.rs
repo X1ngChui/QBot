@@ -1,8 +1,9 @@
 //! Runs the tool calls of one model turn with deterministic ordering.
 //!
-//! Reads run concurrently; writes then run one at a time in call order. A batch is
-//! never rejected as a whole: each call gets its own result, so the model always sees what
-//! happened to everything it asked for.
+//! Reads run concurrently, and one that fails affects nothing else. Writes then run one at a time
+//! in call order and stop at the first that does not succeed, or that names no tool: the later ones
+//! are skipped. Each call gets its own result, so the model always sees what happened to
+//! everything it asked for.
 
 use qbot_wording::{Text, say};
 use std::time::Duration;
@@ -40,35 +41,43 @@ pub struct Executed {
 
 pub async fn execute_turn(tools: &ToolSet, calls: &[ToolCall], cx: &ToolCx<'_>) -> Vec<Executed> {
     let mut slots: Vec<Option<Executed>> = vec![None; calls.len()];
-    let mut reads = Vec::new();
-    let mut writes = Vec::new();
+    let lookup = |call: &ToolCall| tools.get(&call.name).filter(|t| t.effect() == Effect::Read);
+    let reads = calls.iter().enumerate().filter_map(|(index, call)| {
+        let tool = lookup(call)?;
+        Some(async move { (index, run_one(tool.as_ref(), call, cx).await) })
+    });
+    for (index, executed) in join_all(reads).await {
+        slots[index] = Some(executed);
+    }
+    // The first call here that did not succeed: a later write may have been made for its effect
+    // (the text beside a picture), so none of them runs.
+    let mut stopped_by: Option<usize> = None;
     for (index, call) in calls.iter().enumerate() {
-        match tools.get(&call.name) {
-            None => {
-                slots[index] = Some(failed(
-                    call,
-                    ErrorKind::InvalidArguments,
-                    say(Text::OutcomeUnknownTool {
-                        name: call.name.clone(),
-                    }),
-                ));
-            }
-            Some(tool) if tool.effect() == Effect::Read => reads.push((index, tool)),
-            Some(tool) => writes.push((index, tool)),
+        if slots[index].is_some() {
+            continue;
         }
-    }
-
-    let read_results = join_all(
-        reads
-            .iter()
-            .map(|(i, tool)| run_one(tool.as_ref(), &calls[*i], cx)),
-    )
-    .await;
-    for ((i, _), executed) in reads.into_iter().zip(read_results) {
-        slots[i] = Some(executed);
-    }
-    for (i, tool) in writes {
-        slots[i] = Some(run_one(tool.as_ref(), &calls[i], cx).await);
+        let executed = match (tools.get(&call.name), stopped_by) {
+            (None, _) => failed(
+                call,
+                ErrorKind::InvalidArguments,
+                say(Text::OutcomeUnknownTool {
+                    name: call.name.clone(),
+                }),
+            ),
+            (Some(_), Some(at)) => result(
+                call,
+                Outcome::Skipped,
+                say(Text::OutcomeSkippedAfter {
+                    n: (at + 1).to_string(),
+                    name: calls[at].name.clone(),
+                }),
+            ),
+            (Some(tool), None) => run_one(tool.as_ref(), call, cx).await,
+        };
+        if executed.result.outcome != Outcome::Ok {
+            stopped_by = stopped_by.or(Some(index));
+        }
+        slots[index] = Some(executed);
     }
     slots.into_iter().flatten().collect()
 }

@@ -3,7 +3,7 @@
 //! It validates every request exactly as a real adapter would, simulates prefix-cache usage
 //! from the conversation it is given, and records everything it was asked.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -32,6 +32,7 @@ pub enum FakePart {
 pub struct FakeReply {
     parts: Vec<FakePart>,
     finish: Option<FinishReason>,
+    undeclared: HashSet<String>,
 }
 
 impl FakeReply {
@@ -47,6 +48,12 @@ impl FakeReply {
     pub fn text(mut self, text: impl Into<String>) -> Self {
         self.parts.push(FakePart::Text(text.into()));
         self
+    }
+
+    /// A call to a tool the request did not offer, which a real model may make too.
+    pub fn call_undeclared(mut self, name: &str, arguments: Value) -> Self {
+        self.undeclared.insert(name.to_owned());
+        self.call(name, arguments)
     }
 
     pub fn call(mut self, name: impl Into<String>, arguments: Value) -> Self {
@@ -196,7 +203,9 @@ impl FakeProvider {
                 }),
                 FakePart::Text(text) => AssistantPart::Text(text.clone()),
                 FakePart::Call { name, arguments } => {
-                    if !request.tools.iter().any(|tool| &tool.name == name) {
+                    if !reply.undeclared.contains(name)
+                        && !request.tools.iter().any(|tool| &tool.name == name)
+                    {
                         return Err(LlmError::Protocol(format!(
                             "fake script calls undeclared tool {name:?}"
                         )));

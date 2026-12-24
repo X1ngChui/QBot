@@ -351,9 +351,12 @@ enum Outcome { Ok, Error(ErrorKind), Refused(RefusalReason), Interrupted }
   measured on the live API, pinned by an ignored live test), so on DeepSeek the forced turn and
   the rest of that run go without reasoning. A provider that declares `Always` is forced as it
   is; one that declares `Never` gets `Auto` and the note alone.
-- **Executor.** Reads run concurrently, then writes (sends included) one at a time in call order; a refused call gets
-  a typed refusal; every call executes (no deduplication), so the prompt teaches the model not to
-  repeat a write. A call with invalid arguments is marked as not run (nothing happened, correct
+- **Executor.** Reads run concurrently, each with its own result; a failed one affects nothing
+  else. Then writes (sends included) run one at a time in call order and stop at the first that
+  fails, is refused or unconfirmed, or names no tool: every later write of the response is
+  `Skipped`, with a result naming the call that stopped it, since it may have been made for that
+  call's effect (the text beside a picture). What succeeded before stays done. A refused call gets
+  a typed refusal; there is no deduplication, so the prompt teaches the model not to repeat a write. A call with invalid arguments is marked as not run (nothing happened, correct
   it and call again), unlike a failure, whose effect is not confirmed.
 - **Tools** (`Tool` trait): the argument schema is generated from the Rust type (schemars, nested
   types inlined); descriptions of the tool and its parameters come from `wording.toml` by field

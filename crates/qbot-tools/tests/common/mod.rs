@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use qbot_agent::sim::{MemorySink, SimWorld, renderer};
 use qbot_agent::{
-    Archive, ContextSource, Delivery, GroupPolicy, RunDeps, RunLimits, RunLog, RunReport,
-    Supervisor, SupervisorConfig, Trigger, TriggerRequest,
+    Archive, ContextSource, Delivery, GroupPolicy, OutSegment, RunDeps, RunLimits, RunLog,
+    RunReport, Supervisor, SupervisorConfig, Trigger, TriggerRequest,
 };
 use qbot_context::{Item, ToolResult};
 use qbot_core::{AccountId, GroupId, MessageId, TimerId, UnixMillis};
@@ -245,4 +245,16 @@ pub fn send_and_end(messages: &[&str]) -> FakeReply {
 
 pub fn msg(id: i64) -> MessageId {
     MessageId::new(id).unwrap()
+}
+
+/// What was sent, texts as they are.
+pub fn texts(r: &Rig) -> Vec<String> {
+    r.world
+        .sent()
+        .iter()
+        .map(|segments| match segments.as_slice() {
+            [OutSegment::Text(text)] => text.clone(),
+            other => format!("{other:?}"),
+        })
+        .collect()
 }

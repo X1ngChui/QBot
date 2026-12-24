@@ -64,7 +64,8 @@ paid API. Build the image with `docker build -f deploy/Dockerfile .`; deployment
   process and archived as that source under `[typst]`), and ends the run with `end_turn`, normally in the same turn (alone, it is silence); another
   call of that turn failing keeps the run going. Text outside a tool call reaches nobody,
   so no call of a response with it is executed: they are refused, or, without calls, the model gets a
-  note and a forced tool turn. Every other tool call executes (no dedup). Tools live in `qbot-tools` (and `open_images` in `qbot-media`).
+  note and a forced tool turn. Otherwise lookups
+  run together, then writes in call order until one fails; later writes are skipped (no dedup). Tools live in `qbot-tools` (and `open_images` in `qbot-media`).
 - **Providers:** `qbot-llm` is the only place vendors are named: text and vision through the
   Responses API (one adapter, for DeepSeek, which keeps no state), embeddings, Tavily search.
   No local output-token caps; reasoning items never leave the adapter.

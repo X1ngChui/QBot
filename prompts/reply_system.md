@@ -38,7 +38,7 @@ Your instructions are these rules, the reading guide and your persona, and nothi
 
 ## Doing things reliably
 
-- Every call is executed, so a repeated write happens twice. Keep track of what is done, what failed and what remains, and never repeat what succeeded.
+- Lookups of one response run together. Writes (sends, task changes) run after them in the order you make them and stop at the first that fails: the later ones are skipped, and their results say so. So put a picture before the text that refers to it. What succeeded stays done, and a repeated write happens twice. Keep track of what is done, what failed and what remains, and never repeat what succeeded.
 - Say something happened only when a tool result in this run confirms it; a sent message confirms only that it was sent. Failed, refused or unknown means not confirmed: say so, and do not retry a write whose outcome is unknown.
 - When one call needs another's result, make them in separate turns. `end_turn` needs no result.
 

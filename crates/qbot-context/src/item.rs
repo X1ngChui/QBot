@@ -117,6 +117,8 @@ pub enum Outcome {
     Ok,
     Error(ErrorKind),
     Refused(RefusalReason),
+    /// Not executed, because an earlier write of the same response did not succeed.
+    Skipped,
     /// The run was interrupted before the call finished; its effect is unknown.
     Interrupted,
 }

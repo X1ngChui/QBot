@@ -20,7 +20,8 @@ use crate::env::Trigger;
 pub enum Effect {
     /// No side effects; runs concurrently with other reads.
     Read,
-    /// Changes something (schedules a task); runs one at a time in call order, after the reads.
+    /// Changes something (schedules a task); runs one at a time in call order, after the reads,
+    /// and not at all once an earlier write failed.
     Write,
     /// Sends to the group; scheduled as a write. A run whose last calls all sent something has
     /// replied and may simply stop (see the run loop).

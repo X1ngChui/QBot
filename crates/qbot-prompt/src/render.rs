@@ -88,6 +88,7 @@ impl Renderer for PromptRenderer {
                     RefusalReason::Conflict => Text::OutcomeConflict {},
                 }),
             })),
+            Outcome::Skipped => Some(say(Text::OutcomeSkipped {})),
             Outcome::Interrupted => Some(say(Text::OutcomeInterrupted {})),
         }
     }

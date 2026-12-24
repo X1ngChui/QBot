@@ -119,12 +119,12 @@ async fn pictures_and_text_share_the_message_limit() {
     let report = r.ask(1, 1, "talk").await;
     assert_eq!(report.sends, 4);
     assert_eq!(r.world.sent()[3], [picture("one")]);
-    for refused in &r.last_run_results()[2..] {
-        assert_eq!(
-            refused.outcome,
-            Outcome::Refused(RefusalReason::LimitReached)
-        );
-    }
+    let results = r.last_run_results();
+    assert_eq!(
+        results[2].outcome,
+        Outcome::Refused(RefusalReason::LimitReached)
+    );
+    assert_eq!(results[3].outcome, Outcome::Skipped);
 }
 
 #[tokio::test]
@@ -160,4 +160,100 @@ async fn a_picture_that_fails_to_send_is_reported_like_text() {
         assert!(text_of(result).contains(says), "{}", text_of(result));
         assert_eq!((report.sends, report.turns), (counted, 2));
     }
+}
+
+fn say_text(turn: FakeReply, text: &str) -> FakeReply {
+    turn.call("send_messages", send(text))
+}
+
+#[tokio::test]
+async fn a_failed_picture_holds_back_the_text_after_it_and_the_retry_sends_both_once_in_order() {
+    let r = rig(vec![]);
+    let both = |source| say_text(draw(source), "as the picture shows").call("end_turn", json!({}));
+    r.fake.push(reply(both("#bad")));
+    r.fake.push(reply(both("$ x $")));
+    let report = r.ask(1, 1, "prove it").await;
+    assert_eq!((report.end, report.turns), (RunEnd::Delivered, 2));
+    assert_eq!(
+        r.world.sent(),
+        [
+            vec![picture("$ x $")],
+            vec![OutSegment::Text("as the picture shows".into())]
+        ]
+    );
+    let results = r.last_run_results();
+    assert_eq!(
+        results[0].outcome,
+        Outcome::Error(ErrorKind::InvalidArguments)
+    );
+    assert_eq!(results[1].outcome, Outcome::Skipped);
+    let skipped = text_of(&results[1]);
+    assert!(
+        skipped.contains("not executed")
+            && skipped.contains("call 1 of the same response (send_typst)"),
+        "{skipped}"
+    );
+    // The run goes on because of the call that failed, not because of the one it held back.
+    let end = text_of(&results[2]);
+    assert!(
+        end.contains("send_typst") && !end.contains("send_messages"),
+        "{end}"
+    );
+}
+
+#[tokio::test]
+async fn whatever_write_fails_the_later_ones_are_skipped_and_the_earlier_ones_stand() {
+    let cancel = |turn: FakeReply| turn.call("cancel_task", json!({ "id": 99 }));
+    let unknown = |turn: FakeReply| turn.call_undeclared("send_sticker", json!({}));
+    for fail in [&cancel as &dyn Fn(FakeReply) -> FakeReply, &unknown] {
+        let r = rig(vec![]);
+        let turn = say_text(fail(say_text(FakeReply::new(), "before")), "after");
+        r.fake.push(reply(say_text(turn, "later still")));
+        r.fake.push(done());
+        r.ask(1, 1, "do it").await;
+        assert_eq!(texts(&r), ["before"]);
+        let results = r.last_run_results();
+        assert_eq!(results[0].outcome, Outcome::Ok);
+        assert!(!matches!(
+            results[1].outcome,
+            Outcome::Ok | Outcome::Skipped
+        ));
+        for skipped in &results[2..4] {
+            assert_eq!(skipped.outcome, Outcome::Skipped);
+            assert!(
+                text_of(skipped).contains("call 2 of the same response"),
+                "{}",
+                text_of(skipped)
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_unconfirmed_send_stops_the_writes_and_still_warns_against_sending_it_again() {
+    let r = rig(vec![]);
+    r.world
+        .fail_next_send(DeliveryError::Unconfirmed("no echo".into()));
+    r.fake
+        .push(reply(say_text(say_text(FakeReply::new(), "one"), "two")));
+    r.fake.push(done());
+    r.ask(1, 1, "talk").await;
+    assert!(r.world.sent().is_empty());
+    let results = r.last_run_results();
+    assert!(text_of(&results[0]).contains("do not send it again"));
+    assert_eq!(results[1].outcome, Outcome::Skipped);
+}
+
+#[tokio::test]
+async fn a_failed_lookup_stops_nothing() {
+    let r = rig(vec![]);
+    let lookups = call("search_history", json!({ "query": "(" })).call("list_tasks", json!({}));
+    r.fake.push(reply(say_text(lookups, "hello")));
+    r.fake.push(done());
+    r.ask(1, 1, "talk").await;
+    let results = r.last_run_results();
+    assert_ne!(results[0].outcome, Outcome::Ok);
+    assert_eq!(results[1].outcome, Outcome::Ok);
+    assert_eq!(results[2].outcome, Outcome::Ok);
+    assert_eq!(texts(&r), ["hello"]);
 }

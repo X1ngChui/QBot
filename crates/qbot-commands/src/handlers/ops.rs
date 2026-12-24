@@ -39,6 +39,7 @@ fn outcome_label(outcome: &Outcome) -> String {
         Outcome::Ok => "ok".into(),
         Outcome::Error(kind) => format!("error: {kind:?}").to_lowercase(),
         Outcome::Refused(reason) => format!("refused: {reason:?}").to_lowercase(),
+        Outcome::Skipped => "skipped".into(),
         Outcome::Interrupted => "interrupted".into(),
     }
 }

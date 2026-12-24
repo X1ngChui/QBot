@@ -245,6 +245,8 @@ wording! {
     "outcome.conflict" => OutcomeConflict {},
     "outcome.interrupted" => OutcomeInterrupted {},
     "outcome.text_outside" => OutcomeTextOutside {},
+    "outcome.skipped" => OutcomeSkipped {},
+    "outcome.skipped_after" => OutcomeSkippedAfter { n, name },
     "outcome.unknown_tool" => OutcomeUnknownTool { name },
     "prompt.group_term" => PromptGroupTerm { term, text, count, date },
     "prompt.group_memory" => PromptGroupMemory { text, count, date },

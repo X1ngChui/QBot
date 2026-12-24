@@ -222,16 +222,12 @@ async fn only_a_members_request_starts_a_repeating_task() {
         .await
         .unwrap();
     // The task's own run tries to start repeating tasks.
-    r.fake.push(reply(
-        call(
-            "schedule_repeating_task",
-            json!({ "intent": "check in daily", "rule": "daily@10:00" }),
-        )
-        .call(
-            "schedule_repeating_task",
-            json!({ "intent": "later, daily", "rule": "1d" }),
-        ),
-    ));
+    for args in [
+        json!({ "intent": "check in daily", "rule": "daily@10:00" }),
+        json!({ "intent": "later, daily", "rule": "1d" }),
+    ] {
+        r.fake.push(reply(call("schedule_repeating_task", args)));
+    }
     r.fake.push(done());
     let handle = r.start();
     sleep(Duration::from_secs(602)).await;
@@ -354,17 +350,19 @@ async fn only_a_members_request_changes_or_ends_a_repeating_task() {
         .await
         .unwrap();
     // A task's own run tries to rewrite and end the series, and changes the one-shot task.
-    r.fake.push(reply(
-        call(
+    for (tool, args) in [
+        (
             "update_task",
             json!({ "id": series.id.get(), "intent": "something else" }),
-        )
-        .call("cancel_task", json!({ "id": series.id.get() }))
-        .call(
+        ),
+        ("cancel_task", json!({ "id": series.id.get() })),
+        (
             "update_task",
             json!({ "id": once.id.get(), "intent": "a one-time check, later" }),
         ),
-    ));
+    ] {
+        r.fake.push(reply(call(tool, args)));
+    }
     r.fake.push(done());
     let handle = r.start();
     sleep(Duration::from_secs(602)).await;
