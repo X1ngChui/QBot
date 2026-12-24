@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use jiff::tz::TimeZone;
+use qbot_core::marker::one_line;
 use qbot_core::{AccountId, UnixMillis};
 use qbot_wording::{Text, say};
 use schemars::JsonSchema;
@@ -166,14 +167,11 @@ fn who(numbers: &BTreeMap<AccountId, u32>, account: AccountId) -> String {
         .map_or_else(|| say(Text::DecideSomeone {}), |n| format!("member:{n}"))
 }
 
-fn date(zone: &TimeZone, at: UnixMillis) -> String {
+/// The local date of `at`.
+pub fn date(zone: &TimeZone, at: UnixMillis) -> String {
     jiff::Timestamp::from_millisecond(at.get())
         .map(|t| t.to_zoned(zone.clone()).strftime("%Y-%m-%d").to_string())
         .unwrap_or_default()
-}
-
-fn one_line(text: &str) -> String {
-    qbot_core::marker::escape_markers(&text.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
 /// Where a memory comes from, as the model reads it.

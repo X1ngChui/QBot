@@ -5,10 +5,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use qbot_core::marker::escape_markers;
-use qbot_core::{AccountId, MemberNo, UnixMillis};
+use qbot_core::marker::one_line;
+use qbot_core::{AccountId, MemberNo};
+use qbot_memory::decide::date;
 use qbot_memory::memories::{Memory, Origin};
 use qbot_memory::names::{KnownName, name_key};
 use qbot_memory::worth::HalfLives;
@@ -23,17 +23,6 @@ pub struct MemoryView {
     /// Memories per member in a run's opening note, the most worth first.
     pub person_memories: usize,
     pub half_lives: HalfLives,
-}
-
-/// Member-written text as it may stand in a prompt: marker-escaped, on one line.
-pub(crate) fn line(text: &str) -> String {
-    escape_markers(&text.split_whitespace().collect::<Vec<_>>().join(" "))
-}
-
-pub(crate) fn date(zone: &TimeZone, at: UnixMillis) -> String {
-    Timestamp::from_millisecond(at.get())
-        .map(|t| t.to_zoned(zone.clone()).strftime("%Y-%m-%d").to_string())
-        .unwrap_or_default()
 }
 
 fn numbers(members: impl IntoIterator<Item = MemberNo>) -> String {
@@ -117,7 +106,7 @@ pub(crate) fn name_entry(zone: &TimeZone, name: &KnownName) -> String {
         }));
     }
     say(Text::PromptNameEntry {
-        name: line(&name.text),
+        name: one_line(&name.text),
         how: how.join("; "),
     })
 }
@@ -152,12 +141,12 @@ pub(crate) fn roster_entry(zone: &TimeZone, person: &Person, index: &NameIndex) 
     let mut known = members.len() > 1;
     if let Some(current) = person.shown.first() {
         out.push(say(Text::PromptPersonShown {
-            name: line(&current.text),
+            name: one_line(&current.text),
         }));
         let earlier: Vec<String> = person.shown[1..]
             .iter()
             .filter(|s| s.text != current.text)
-            .map(|s| format!("\"{}\"", line(&s.text)))
+            .map(|s| format!("\"{}\"", one_line(&s.text)))
             .collect();
         if !earlier.is_empty() {
             out.push(say(Text::PromptPersonShownBefore {
@@ -213,13 +202,13 @@ pub(crate) fn source(memory: &Memory) -> String {
 pub(crate) fn memory_item(zone: &TimeZone, memory: &Memory) -> String {
     if memory.origin.is_hand() {
         return say(Text::PromptMemoryHand {
-            text: line(&memory.display()),
+            text: one_line(&memory.display()),
             source: source(memory),
             date: date(zone, memory.first),
         });
     }
     say(Text::PromptMemoryItem {
-        text: line(&memory.display()),
+        text: one_line(&memory.display()),
         source: source(memory),
         count: memory.episodes().max(1).to_string(),
         date: date(zone, memory.last),
@@ -232,12 +221,12 @@ pub(crate) fn group_item(zone: &TimeZone, memory: &Memory) -> String {
         let date = date(zone, memory.first);
         return match &memory.term {
             Some(term) => say(Text::PromptGroupHandTerm {
-                term: line(term),
-                text: line(&memory.text),
+                term: one_line(term),
+                text: one_line(&memory.text),
                 date,
             }),
             None => say(Text::PromptGroupHand {
-                text: line(&memory.text),
+                text: one_line(&memory.text),
                 date,
             }),
         };
@@ -248,13 +237,13 @@ pub(crate) fn group_item(zone: &TimeZone, memory: &Memory) -> String {
     );
     match &memory.term {
         Some(term) => say(Text::PromptGroupTerm {
-            term: line(term),
-            text: line(&memory.text),
+            term: one_line(term),
+            text: one_line(&memory.text),
             count,
             date,
         }),
         None => say(Text::PromptGroupMemory {
-            text: line(&memory.text),
+            text: one_line(&memory.text),
             count,
             date,
         }),
@@ -266,14 +255,14 @@ pub(crate) fn background_item(zone: &TimeZone, memory: &Memory) -> String {
     if memory.origin.is_hand() {
         return say(Text::ExtractBackgroundHand {
             id: memory.id.label(),
-            text: line(&memory.display()),
+            text: one_line(&memory.display()),
             source: source(memory),
         });
     }
     say(Text::ExtractBackgroundMemory {
         id: memory.id.label(),
         durability: memory.durability.as_str().to_owned(),
-        text: line(&memory.display()),
+        text: one_line(&memory.display()),
         source: source(memory),
         count: memory.episodes().max(1).to_string(),
         date: date(zone, memory.last),

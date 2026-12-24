@@ -13,6 +13,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use qbot_core::marker::numbers_after;
 use qbot_core::{AccountId, Clock, GroupId, MessageId, UnixMillis};
 use qbot_llm::{Attribution, ConvItem, Embedder, LlmError, Purpose, attributed};
 use qbot_sched::JobError;
@@ -20,7 +21,7 @@ use qbot_sched::JobError;
 use crate::batch::{BatchError, BatchReader, METHOD, Planned, Stretch};
 use crate::decide::{Candidate, DecideCase, Decision, Ref};
 use crate::episode::NewEpisode;
-use crate::findings::Findings;
+use crate::findings::{Findings, replies};
 use crate::memories::{
     About, Changes, Commit, Durability, Kind, Memory, MemoryState, MemoryStore, NewMemory,
     NewObservation, Obs, Observation, Op, Origin, Said, Suppression, Target,
@@ -371,7 +372,7 @@ impl EpisodeJobs {
         for line in lines {
             let command = match line.speaker {
                 Some(_) => first_word(&line.text).is_some_and(|word| commands(word)),
-                None => replies_to(&line.text).iter().any(|id| issued.contains(id)),
+                None => replies(&line.text).iter().any(|id| issued.contains(id)),
             };
             if command {
                 if line.speaker.is_some() {
@@ -1126,19 +1127,6 @@ fn first_word(text: &str) -> Option<&str> {
     rest.split_whitespace().next()
 }
 
-/// Message ids a text quotes (`[reply:ID]`).
-fn replies_to(text: &str) -> Vec<MessageId> {
-    text.match_indices("[reply:")
-        .filter_map(|(at, _)| {
-            let digits: String = text[at + 7..]
-                .chars()
-                .take_while(char::is_ascii_digit)
-                .collect();
-            digits.parse().ok().and_then(|id| MessageId::new(id).ok())
-        })
-        .collect()
-}
-
 /// Where to cut lines too long to read at once: after the longest silence between two of them,
 /// so a conversation is not cut in the middle.
 fn longest_silence(lines: &[SliceLine]) -> usize {
@@ -1264,7 +1252,7 @@ fn quoted_unshown(parts: &[&[SliceLine]]) -> Vec<MessageId> {
     let lines = || parts.iter().flat_map(|part| part.iter());
     let shown: std::collections::HashSet<MessageId> = lines().map(|l| l.message).collect();
     let mut wanted: Vec<MessageId> = lines()
-        .flat_map(|line| replies_to(&line.text))
+        .flat_map(|line| replies(&line.text))
         .filter(|id| !shown.contains(id))
         .collect();
     wanted.sort();
@@ -1291,12 +1279,8 @@ fn members(parts: &[&[SliceLine]]) -> Vec<SliceMember> {
                 member.shown.push(name.clone());
             }
         }
-        for (at, _) in line.text.match_indices("[at:") {
-            let digits: String = line.text[at + 4..]
-                .chars()
-                .take_while(char::is_ascii_digit)
-                .collect();
-            if let Ok(number) = digits.parse() {
+        for number in numbers_after(&line.text, "[at:") {
+            if let Ok(number) = u32::try_from(number) {
                 found.entry(number).or_insert_with(|| SliceMember {
                     number,
                     account: None,

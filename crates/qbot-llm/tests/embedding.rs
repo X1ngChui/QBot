@@ -4,12 +4,17 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use qbot_llm::embedding::sim::{Corruption, SimEmbeddingServer};
-use qbot_llm::embedding::{EmbeddingConfig, cosine_distance, hash_embed};
+use qbot_llm::embedding::{EmbeddingConfig, hash_embed};
 use qbot_llm::responses::RetryPolicy;
 use qbot_llm::{Embedder, FakeEmbedder, HttpEmbedder, LlmError, MemoryMeter};
 use serde_json::json;
 
 const DIMS: usize = 64;
+
+/// Cosine distance between two unit vectors, in `0.0..=2.0`.
+fn cosine_distance(a: &[f32], b: &[f32]) -> f32 {
+    1.0 - a.iter().zip(b).map(|(x, y)| x * y).sum::<f32>()
+}
 
 fn texts(n: usize) -> Vec<String> {
     (0..n)

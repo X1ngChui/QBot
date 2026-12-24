@@ -7,6 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use qbot_core::marker::numbers_after;
 use qbot_core::{AccountId, MessageId, UnixMillis};
 use qbot_wording::{Text, say};
 use schemars::JsonSchema;
@@ -182,20 +183,10 @@ fn mentioned(text: &str) -> HashSet<u32> {
 }
 
 /// Message ids a text quotes (`[reply:ID]`).
-fn replies(text: &str) -> Vec<MessageId> {
+pub(crate) fn replies(text: &str) -> Vec<MessageId> {
     numbers_after(text, "[reply:")
         .filter_map(|n| MessageId::new(n).ok())
         .collect()
-}
-
-fn numbers_after<'a>(text: &'a str, prefix: &'a str) -> impl Iterator<Item = i64> + 'a {
-    text.match_indices(prefix).filter_map(move |(at, _)| {
-        let digits: String = text[at + prefix.len()..]
-            .chars()
-            .take_while(char::is_ascii_digit)
-            .collect();
-        digits.parse().ok()
-    })
 }
 
 /// What the member typed on a line: the text before any forwarded record, without what stands

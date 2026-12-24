@@ -642,7 +642,7 @@ async fn shutdown_abandons_started_work_and_refuses_new_work() {
         .await
         .expect("shutdown does not wait for a slow description");
     assert_eq!(r.lines.text(1), "[image]", "left bare, as after a restart");
-    assert!(!r.service.busy(group()));
+    assert!(r.service.settle(group(), Duration::ZERO).await);
     assert_eq!(
         r.service.admit(job(2, vec![image(0, "a")])),
         Admission::ShuttingDown
@@ -715,10 +715,10 @@ async fn settling_waits_for_every_message_of_the_group_and_no_other_group() {
         ..job(2, vec![image(0, "b")])
     };
     r.service.admit(elsewhere);
-    assert!(r.service.busy(group()));
+    assert!(!r.service.settle(group(), Duration::ZERO).await);
     finish(&r, 1).await;
     assert_eq!(r.lines.text(1), "[image:pic]");
-    assert!(!r.service.busy(group()));
+    assert!(r.service.settle(group(), Duration::ZERO).await);
 }
 
 #[tokio::test]
@@ -739,7 +739,7 @@ async fn pictures_inside_a_forwarded_record_never_hold_a_reply_up() {
     album.nested = true;
     r.service.admit(job(1, vec![album.clone()]));
     assert!(
-        !r.service.busy(group()),
+        r.service.settle(group(), Duration::ZERO).await,
         "a record of forwarded pictures alone is nothing to wait for"
     );
     album.index = 1;

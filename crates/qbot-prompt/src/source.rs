@@ -8,8 +8,9 @@ use qbot_agent::{
     ArchiveCursor, ContextSource, Directory, EnvError, OpenedContext, Recap, Trigger,
 };
 use qbot_context::{ChatLine, Instruction, InstructionRole, Speaker};
-use qbot_core::marker::{RECALLED, escape_markers};
+use qbot_core::marker::{RECALLED, escape_markers, numbers_after, one_line};
 use qbot_core::{AccountId, Clock, GroupId, HistoryWindow, MemberNo, UnixMillis};
+use qbot_memory::decide::date;
 use qbot_memory::memories::{About, Kind, Memory, MemoryState, MemoryStore, Said};
 use qbot_memory::worth::Activity;
 use qbot_memory::{
@@ -20,8 +21,7 @@ use qbot_tools::{MemberRecord, MemberRecords};
 use qbot_wording::{Text, say};
 
 use crate::people::{
-    MemoryView, NameIndex, background_item, date, group_item, line, memory_item, name_entry,
-    roster_entry,
+    MemoryView, NameIndex, background_item, group_item, memory_item, name_entry, roster_entry,
 };
 use crate::persona::Personas;
 use crate::render::clock_label;
@@ -507,11 +507,11 @@ impl PromptContext {
             .collect();
         let mut wanted = BTreeSet::new();
         for line in recent {
-            wanted.extend(numbers_after(&line.text, "[at:"));
+            wanted.extend(member_numbers(&line.text, "[at:"));
         }
         if let Trigger::Wake { intent, .. } = trigger {
-            wanted.extend(numbers_after(intent, "member:"));
-            wanted.extend(numbers_after(intent, "[at:"));
+            wanted.extend(member_numbers(intent, "member:"));
+            wanted.extend(member_numbers(intent, "[at:"));
         }
         wanted.retain(|n| !here.contains_key(n));
         if !wanted.is_empty() {
@@ -621,7 +621,7 @@ impl PromptContext {
         known.extend(here.iter().map(|(n, a)| (*n, *a)));
         let mut mentioned: BTreeSet<MemberNo> = window
             .iter()
-            .flat_map(|line| numbers_after(&line.text, "[at:"))
+            .flat_map(|line| member_numbers(&line.text, "[at:"))
             .collect();
         mentioned.retain(|n| !known.contains_key(n));
         if !mentioned.is_empty() {
@@ -734,17 +734,9 @@ impl PromptContext {
     }
 }
 
-/// The numbers after each `prefix` in `text` (`[at:3]`, `member:3`).
-fn numbers_after(text: &str, prefix: &str) -> Vec<MemberNo> {
-    text.match_indices(prefix)
-        .filter_map(|(at, _)| {
-            let digits: String = text[at + prefix.len()..]
-                .chars()
-                .take_while(char::is_ascii_digit)
-                .collect();
-            digits.parse::<u32>().ok().map(MemberNo::new)
-        })
-        .collect()
+/// The member numbers that follow each `prefix` in `text`.
+fn member_numbers<'a>(text: &'a str, prefix: &'a str) -> impl Iterator<Item = MemberNo> + 'a {
+    numbers_after(text, prefix).filter_map(|n| u32::try_from(n).ok().map(MemberNo::new))
 }
 
 #[async_trait]
@@ -929,7 +921,7 @@ impl SliceBackground for PromptContext {
                 details.push(say(Text::ExtractBackgroundShown {
                     names: shown
                         .iter()
-                        .map(|s| format!("\"{}\"", line(s)))
+                        .map(|s| format!("\"{}\"", one_line(s)))
                         .collect::<Vec<_>>()
                         .join(", "),
                 }));
@@ -1000,7 +992,7 @@ impl SliceBackground for PromptContext {
                     .shown
                     .iter()
                     .filter(|s| s.member == *number)
-                    .map(|s| format!("\"{}\"", line(&s.text)))
+                    .map(|s| format!("\"{}\"", one_line(&s.text)))
                     .collect();
                 if !shown.is_empty() {
                     details.push(say(Text::ExtractBackgroundShown {
@@ -1045,7 +1037,7 @@ impl SliceBackground for PromptContext {
                 sections.push(say(Text::ExtractBackgroundOpen {
                     names: open
                         .iter()
-                        .map(|name| format!("\"{}\"", line(name)))
+                        .map(|name| format!("\"{}\"", one_line(name)))
                         .collect::<Vec<_>>()
                         .join(", "),
                 }));
@@ -1130,7 +1122,7 @@ impl MemberRecords for PromptContext {
                 .shown
                 .iter()
                 .filter(|s| s.member == member)
-                .map(|s| format!("\"{}\"", line(&s.text)))
+                .map(|s| format!("\"{}\"", one_line(&s.text)))
                 .collect();
             if !shown.is_empty() {
                 out.push(say(Text::AboutMemberShown {
@@ -1238,7 +1230,7 @@ impl PromptContext {
         }
         out.push(say(Text::AboutMemberHistory {}));
         out.extend(closed.into_iter().map(|m| {
-            let (text, date) = (line(&m.display()), date(&self.zone, closed_at(m)));
+            let (text, date) = (one_line(&m.display()), date(&self.zone, closed_at(m)));
             say(match m.state {
                 MemoryState::Replaced { .. } => Text::AboutMemberReplaced { text, date },
                 _ => Text::AboutMemberEnded { text, date },

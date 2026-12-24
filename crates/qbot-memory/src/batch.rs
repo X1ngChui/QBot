@@ -17,6 +17,7 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use qbot_context::{AssistantPart, AssistantTurn, ToolCall};
+use qbot_core::marker::one_line;
 use qbot_core::{CallId, UnixMillis};
 use qbot_llm::{
     Content, ConvItem, Conversation, FinishReason, LlmError, Message, Provider, ReasoningEffort,
@@ -254,11 +255,6 @@ fn user(text: String) -> ConvItem {
         role: Role::User,
         content: vec![Content::Text(text)],
     })
-}
-
-/// Text written from chat, as it may stand in the prompt: marker-escaped, on one line.
-fn one_line(text: &str) -> String {
-    qbot_core::marker::escape_markers(&text.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
 /// A full local date and time with the weekday, so the model can turn "tomorrow" into a date.

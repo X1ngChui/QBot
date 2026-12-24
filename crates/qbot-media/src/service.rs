@@ -472,22 +472,12 @@ impl MediaService {
         Admission::Started
     }
 
-    /// Whether any media posted in `group` is being worked on (pictures inside forwarded records
-    /// do not count: they never hold a reply up).
-    pub fn busy(&self, group: GroupId) -> bool {
-        self.inner
-            .pending
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .keys()
-            .any(|(g, _)| *g == group)
-    }
-
     /// Wait until the work on media posted in `group`, in flight now, has finished, up to
     /// `timeout`. True when there is nothing (left) to wait for.
     ///
     /// A reply waits for all of it, not only its trigger's: the picture a question is about is
-    /// often posted in the message before it, or is the quoted one.
+    /// often posted in the message before it, or is the quoted one. Pictures inside forwarded
+    /// records do not count.
     pub async fn settle(&self, group: GroupId, timeout: Duration) -> bool {
         let receivers: Vec<watch::Receiver<bool>> = self
             .inner

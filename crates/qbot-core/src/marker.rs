@@ -182,6 +182,22 @@ fn invisible(c: char) -> bool {
             | '\u{FEFF}' | '\u{FE00}'..='\u{FE0F}')
 }
 
+/// Text written from chat as one line of a prompt: its whitespace collapsed, its markers escaped.
+pub fn one_line(text: &str) -> String {
+    escape_markers(&text.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+/// The numbers that follow each `prefix` in `text` (`[at:3]`, `[reply:77]`, `member:3`).
+pub fn numbers_after<'a>(text: &'a str, prefix: &'a str) -> impl Iterator<Item = i64> + 'a {
+    text.match_indices(prefix).filter_map(move |(at, _)| {
+        let rest = &text[at + prefix.len()..];
+        let end = rest
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(rest.len());
+        rest[..end].parse().ok()
+    })
+}
+
 /// Text from outside the system (what a member typed, a forwarded message, a display name, a
 /// summary written from chat) as it may stand among markers. Only what could pass for a system
 /// marker changes: the `[` opening a marker-shaped token becomes fullwidth, so `[at:1]` typed by

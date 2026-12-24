@@ -67,6 +67,7 @@ impl PipelineConfig {
     }
 }
 
+#[derive(Clone)]
 struct MediaHook {
     service: Arc<MediaService>,
     /// How long a reply waits for the group's pictures and clips in flight to be described.
@@ -142,34 +143,6 @@ impl Pipeline {
         self.stop.cancel();
         self.tasks.close();
         self.tasks.wait().await;
-    }
-
-    /// Wait (bounded) for the group's media in flight, unless the pipeline is finishing. True
-    /// when the run may go ahead.
-    fn settled(&self, group: GroupId) -> impl Future<Output = bool> + Send + 'static {
-        let media = self
-            .media
-            .as_ref()
-            .filter(|hook| hook.service.busy(group))
-            .map(|hook| (Arc::clone(&hook.service), hook.wait));
-        let stop = self.stop.clone();
-        async move {
-            let Some((service, wait)) = media else {
-                return true;
-            };
-            tokio::select! {
-                () = stop.cancelled() => false,
-                done = service.settle(group, wait) => {
-                    if !done {
-                        tracing::info!(
-                            group = group.get(),
-                            "media still pending; going ahead with what is there"
-                        );
-                    }
-                    true
-                }
-            }
-        }
     }
 
     async fn message(&self, m: GroupMessage) {
@@ -282,10 +255,7 @@ impl Pipeline {
         let queue = queues.entry(group).or_insert_with(|| {
             let (tx, mut rx) = mpsc::unbounded_channel::<TriggerRequest>();
             let supervisor = Arc::clone(&self.supervisor);
-            let media = self
-                .media
-                .as_ref()
-                .map(|hook| (Arc::clone(&hook.service), hook.wait));
+            let media = self.media.clone();
             let stop = self.stop.clone();
             self.tasks.spawn(async move {
                 loop {
@@ -302,18 +272,8 @@ impl Pipeline {
                     while let Ok(next) = rx.try_recv() {
                         batch.push(next);
                     }
-                    if let Some((service, wait)) = &media
-                        && service.busy(group)
-                    {
-                        tokio::select! {
-                            () = stop.cancelled() => return,
-                            done = service.settle(group, *wait) => if !done {
-                                tracing::info!(
-                                    group = group.get(),
-                                    "media still pending; going ahead with what is there"
-                                );
-                            },
-                        }
+                    if !settled(media.as_ref(), &stop, group).await {
+                        return;
                     }
                     for request in batch {
                         submit(&supervisor, request).await;
@@ -339,9 +299,10 @@ impl Pipeline {
         if chance <= 0.0 || rand::random::<f64>() >= chance {
             return;
         }
-        let (supervisor, settled) = (Arc::clone(&self.supervisor), self.settled(group));
+        let (supervisor, media) = (Arc::clone(&self.supervisor), self.media.clone());
+        let stop = self.stop.clone();
         self.tasks.spawn(async move {
-            if !settled.await {
+            if !settled(media.as_ref(), &stop, group).await {
                 return;
             }
             match supervisor.submit_spontaneous(group, author).await {
@@ -477,6 +438,26 @@ fn reply_mention(segments: &[Segment]) -> Option<(MessageId, AccountId)> {
             Segment::At(Mention::Account(account)) => Some((quoted, *account)),
             _ => None,
         })
+}
+
+/// Wait (bounded) for the group's media in flight, unless the pipeline is finishing. True when
+/// the run may go ahead.
+async fn settled(media: Option<&MediaHook>, stop: &CancellationToken, group: GroupId) -> bool {
+    let Some(hook) = media else {
+        return true;
+    };
+    tokio::select! {
+        () = stop.cancelled() => false,
+        done = hook.service.settle(group, hook.wait) => {
+            if !done {
+                tracing::info!(
+                    group = group.get(),
+                    "media still pending; going ahead with what is there"
+                );
+            }
+            true
+        }
+    }
 }
 
 /// What a message is archived as: its line, and the media work it carries (each picture, sticker

@@ -54,8 +54,3 @@ pub(crate) fn normalize(vector: &mut [f32]) -> Result<(), LlmError> {
     }
     Ok(())
 }
-
-/// Cosine distance between two unit vectors, in `0.0..=2.0`.
-pub fn cosine_distance(a: &[f32], b: &[f32]) -> f32 {
-    1.0 - a.iter().zip(b).map(|(x, y)| x * y).sum::<f32>()
-}
