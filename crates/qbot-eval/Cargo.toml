@@ -13,6 +13,7 @@ publish = false
 [dependencies]
 qbot-agent.workspace = true
 qbot-context.workspace = true
+qbot-wording.workspace = true
 qbot-core.workspace = true
 qbot-llm.workspace = true
 qbot-memory.workspace = true

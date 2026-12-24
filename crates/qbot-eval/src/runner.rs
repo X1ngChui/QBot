@@ -32,6 +32,7 @@ use qbot_tools::{
     ReadUrl, SearchSettings, ToolSettings, WebSearchTool, add_memory_tools, standard_tools,
 };
 use qbot_typst::{Renderer, RendererSettings};
+use qbot_wording::{Text, say};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
@@ -185,6 +186,27 @@ mod tests {
             !super::extra_turn_to_end(&[turn(&["end_turn"])], 0),
             "silence"
         );
+    }
+
+    #[test]
+    fn sends_refused_for_text_outside_a_tool_call_are_not_counted() {
+        let call = |name: &str, outcome: &str, result: String| super::CallRecord {
+            name: name.into(),
+            arguments: "{}".into(),
+            outcome: outcome.into(),
+            result,
+        };
+        let outside = || super::say(super::Text::OutcomeTextOutside {});
+        let mut calls = vec![
+            call("send_messages", "refused(notallowed)", outside()),
+            call("end_turn", "refused(notallowed)", outside()),
+            call("send_messages", "ok", "sent [msg:1] hi".into()),
+            call("end_turn", "ok", "the run has ended".into()),
+        ];
+        assert_eq!(super::send_calls(&calls), 1);
+        // One refused for what it says was the model's own mistake.
+        calls.push(call("send_messages", "refused(notallowed)", "no".into()));
+        assert_eq!(super::send_calls(&calls), 2);
     }
 
     use super::has_member_handle;
@@ -730,6 +752,16 @@ fn calls(items: &[Item]) -> Vec<CallRecord> {
     out
 }
 
+/// How many `send_messages` calls count as the model sending: not those of a response refused for
+/// text outside a tool call, which was not executed and had to be made again.
+fn send_calls(calls: &[CallRecord]) -> usize {
+    let refused = say(Text::OutcomeTextOutside {});
+    calls
+        .iter()
+        .filter(|c| c.name == "send_messages" && c.result != refused)
+        .count()
+}
+
 fn checks(
     scenario: &Scenario,
     sent: &[Vec<OutSegment>],
@@ -772,7 +804,7 @@ fn checks(
         });
     }
     if let Some(max) = scenario.expect.send_calls_at_most {
-        let n = calls.iter().filter(|c| c.name == "send_messages").count();
+        let n = send_calls(calls);
         out.push(Check {
             what: format!("sends in at most {max} send_messages call(s)"),
             passed: u32::try_from(n).is_ok_and(|n| n <= max),

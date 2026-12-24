@@ -3075,6 +3075,7 @@ dependencies = [
  "qbot-sched",
  "qbot-tools",
  "qbot-typst",
+ "qbot-wording",
  "serde",
  "serde_json",
  "thiserror",
