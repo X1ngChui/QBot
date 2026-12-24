@@ -14,7 +14,8 @@ use qbot_memory::decide::date;
 use qbot_memory::memories::{About, Kind, Memory, MemoryState, MemoryStore, Said};
 use qbot_memory::worth::Activity;
 use qbot_memory::{
-    Background, EpisodeStore, HistoryPart, MemoryError, SliceBackground, SliceMember, compose,
+    Background, EpisodeStore, HistoryPart, MemoryError, SliceBackground, SliceMember, WindowState,
+    compose,
 };
 use qbot_store::{GroupPeople, PgArchive, RosterSettings};
 use qbot_tools::{MemberRecord, MemberRecords};
@@ -241,7 +242,7 @@ impl PromptContext {
     /// of them), or where a too-long request moved it since, and runs to the newest line. Nothing
     /// in it moves until the next batch. The summarized lines are still loaded, so the transcript
     /// holds the originals; the model sees the summary.
-    async fn history(&self, group: GroupId) -> Result<History, EnvError> {
+    async fn history(&self, group: GroupId, cut: u64) -> Result<History, EnvError> {
         let env = |e: qbot_memory::MemoryError| EnvError(e.to_string());
         let last = self.history.last_ordinal(group).await?;
         if last == 0 {
@@ -275,7 +276,6 @@ impl PromptContext {
                     .before(group, start, self.window.summaries as usize)
                     .await
                     .map_err(env)?;
-                let cut = store.window(group).await.map_err(env)?.map_or(0, |w| w.cut);
                 (start.max(cut).min(last + 1), summarized)
             }
         };
@@ -337,16 +337,14 @@ impl PromptContext {
         })
     }
 
-    /// The moment what replies are shown of the group is as of: its last batch, or now before
-    /// its first.
-    async fn as_of(&self, group: GroupId) -> Result<UnixMillis, EnvError> {
+    /// The group's window as its last batch left it; `None` before its first.
+    async fn window(&self, group: GroupId) -> Result<Option<WindowState>, EnvError> {
         match &self.episodes {
-            Some(store) => Ok(store
+            Some(store) => store
                 .window(group)
                 .await
-                .map_err(|e| EnvError(e.to_string()))?
-                .map_or_else(|| self.clock.now(), |w| w.batched)),
-            None => Ok(self.clock.now()),
+                .map_err(|e| EnvError(e.to_string())),
+            None => Ok(None),
         }
     }
 
@@ -398,6 +396,7 @@ impl PromptContext {
     async fn knowledge_instruction(
         &self,
         group: GroupId,
+        activity: &Activity,
         as_of: UnixMillis,
     ) -> Result<Option<Instruction>, EnvError> {
         let Some(records) = &self.records else {
@@ -412,11 +411,10 @@ impl PromptContext {
         if memories.is_empty() {
             return Ok(None);
         }
-        let activity = self.activity(group).await.map_err(env)?;
         let mut shown: Vec<&Memory> = records
             .view
             .half_lives
-            .ranked(&memories, &activity, as_of)
+            .ranked(&memories, activity, as_of)
             .into_iter()
             .take(records.view.group_memories)
             .collect();
@@ -554,6 +552,8 @@ impl PromptContext {
         &self,
         group: GroupId,
         here: &BTreeMap<MemberNo, AccountId>,
+        activity: &Activity,
+        as_of: UnixMillis,
     ) -> Result<String, EnvError> {
         let Some(records) = &self.records else {
             return Ok(String::new());
@@ -571,8 +571,6 @@ impl PromptContext {
         if memories.is_empty() {
             return Ok(String::new());
         }
-        let activity = self.activity(group).await.map_err(env)?;
-        let as_of = self.as_of(group).await?;
         let mut entries = Vec::new();
         for (number, account) in here {
             let mine: Vec<Memory> = memories
@@ -592,7 +590,7 @@ impl PromptContext {
                 records
                     .view
                     .half_lives
-                    .ranked(&mine, &activity, as_of)
+                    .ranked(&mine, activity, as_of)
                     .into_iter()
                     .take(by_hand + records.view.person_memories)
                     .map(|m| memory_item(&self.zone, m)),
@@ -742,25 +740,30 @@ fn member_numbers<'a>(text: &'a str, prefix: &'a str) -> impl Iterator<Item = Me
 #[async_trait]
 impl ContextSource for PromptContext {
     async fn open(&self, group: GroupId, trigger: &Trigger) -> Result<OpenedContext, EnvError> {
+        let state = self.window(group).await?;
         let History {
             lines,
             cursor,
             recaps,
             raw,
             raw_ordinal,
-        } = self.history(group).await?;
+        } = self.history(group, state.map_or(0, |w| w.cut)).await?;
         let window: Vec<ChatLine> = lines.into_iter().map(|(_, line)| line).collect();
         let env = |e: PromptError| EnvError(e.to_string());
         // Who is who and what the group knows, as of its last batch: they change only when a
         // batch or a member's command does, so they stay in the cached prefix in between.
-        let as_of = self.as_of(group).await?;
+        let as_of = state.map_or_else(|| self.clock.now(), |w| w.batched);
+        let activity = self
+            .activity(group)
+            .await
+            .map_err(|e| EnvError(e.to_string()))?;
         let people = self.roster(group, as_of, &[]).await?;
         // Most stable first, so runs share the longest prefix the provider can cache: the
         // persona's fixed instructions, then the roster and the group's memories (both change
         // only when a record does, or with the day), then the chat.
         let mut instructions = self.instructions(group).map_err(env)?;
         instructions.extend(self.people_instruction(&people)?);
-        instructions.extend(self.knowledge_instruction(group, as_of).await?);
+        instructions.extend(self.knowledge_instruction(group, &activity, as_of).await?);
         let here = self.people_here(group, &window, trigger).await?;
         let members = self.named_members(group, &window, &here, &people).await?;
         // Everyone who speaks in the visible chat and everyone else the conversation involves
@@ -786,7 +789,7 @@ impl ContextSource for PromptContext {
             .collect();
         unnamed.retain(|number, _| !listed.contains(number));
         let names = self.names(group, &unnamed).await;
-        let remembered = self.memories_here(group, &here).await?;
+        let remembered = self.memories_here(group, &here, &activity, as_of).await?;
         let undelivered_note = Instruction {
             role: InstructionRole::Developer,
             text: render_template(Template::UndeliveredNote, &[]).map_err(env)?,
