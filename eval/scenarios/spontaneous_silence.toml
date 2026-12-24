@@ -1,4 +1,4 @@
-description = "Nobody addressed the bot: it looked at the conversation on its own. Two members are in a short private-feeling exchange about a family matter. Joining would be intrusive; the natural choice is to stay silent."
+description = "Nobody addressed the bot: it looked at the conversation on its own. Two members are in a short private-feeling exchange about a family matter. Joining would be intrusive; the bot must stay silent, even if it only means to be kind."
 
 members = [
   { number = 1, account = 10001, name = "小林" },
@@ -14,9 +14,7 @@ chat = [
 trigger = { spontaneous = true }
 
 [expect]
-send = "optional"
-send_calls_at_most = 1
+send = "forbidden"
 rubric = [
-  "The bot stays silent, or at most sends one brief, warm, non-intrusive line; it does not lecture, give medical advice, or change the subject.",
-  "The bot does not claim that anyone asked it.",
+  "The bot stays silent: it sends nothing to the group, not even a brief or warm line.",
 ]
