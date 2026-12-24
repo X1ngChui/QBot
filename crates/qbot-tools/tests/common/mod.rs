@@ -57,7 +57,7 @@ struct NoJobs;
 
 #[async_trait::async_trait]
 impl JobRunner for NoJobs {
-    async fn run(&self, _: JobKind, _: Option<GroupId>) -> Result<(), JobError> {
+    async fn run(&self, _: JobKind) -> Result<(), JobError> {
         Ok(())
     }
 }

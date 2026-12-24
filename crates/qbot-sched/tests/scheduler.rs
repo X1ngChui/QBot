@@ -200,12 +200,7 @@ async fn run_outcomes_map_to_success_or_failure() {
 async fn an_unfinished_claim_is_interrupted_on_restart_never_replayed() {
     let r = rig(vec![done()], 4);
     let wake = wake_in(&r, "claimed when the process died", 10).await;
-    let job = r
-        .store
-        .insert_job(r.clock_now(), JobKind::Extract, Some(group()))
-        .await
-        .unwrap()
-        .id;
+    let job = daily_job(&*r.store, JobKind::Extract, r.clock_now()).await;
     // Simulate a crash: both are claimed and nothing finishes them.
     let now = qbot_core::Clock::now(&*r.clock).plus(mins(11));
     r.store
@@ -228,7 +223,7 @@ async fn an_unfinished_claim_is_interrupted_on_restart_never_replayed() {
     );
     assert!(r.fake.recorded().is_empty());
     assert!(
-        matches!(r.state(job).await, TimerState::Done(TimerOutcome::JobOk)),
+        r.waits_for_tomorrow(job).await && r.jobs.runs.lock().unwrap().len() == 1,
         "an idempotent job runs again"
     );
     r.shutdown.cancel();
@@ -236,19 +231,14 @@ async fn an_unfinished_claim_is_interrupted_on_restart_never_replayed() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn jobs_retry_with_backoff_and_then_fail_for_good() {
+async fn jobs_retry_with_backoff_and_are_then_given_up_on() {
     let r = rig(vec![], 4);
     r.jobs
         .results
         .lock()
         .unwrap()
         .extend((0..10).map(|_| Err(JobError("disk full".into()))));
-    let id = r
-        .store
-        .insert_job(r.clock_now(), JobKind::Nightly, None)
-        .await
-        .unwrap()
-        .id;
+    let id = daily_job(&*r.store, JobKind::Nightly, r.clock_now()).await;
     let started = r.clock_now();
     let handle = r.start();
     sleep(Duration::from_secs(3 * 3600)).await;
@@ -257,15 +247,11 @@ async fn jobs_retry_with_backoff_and_then_fail_for_good() {
     assert_eq!(runs.len(), 5, "max attempts");
     let gaps: Vec<u64> = runs
         .windows(2)
-        .map(|w| w[1].2.since(w[0].2).as_secs())
+        .map(|w| w[1].1.since(w[0].1).as_secs())
         .collect();
     assert_eq!(gaps, [60, 300, 1800, 3600]);
-    assert!(runs[0].2.since(started) < Duration::from_secs(2));
-    assert_eq!(
-        r.state(id).await,
-        TimerState::Done(TimerOutcome::JobFailed("disk full".into()))
-    );
-    assert_eq!(r.timer(id).await.attempts, 5);
+    assert!(runs[0].1.since(started) < Duration::from_secs(2));
+    assert!(r.waits_for_tomorrow(id).await, "given up on for today");
     r.shutdown.cancel();
     handle.await.unwrap();
 }
@@ -278,16 +264,11 @@ async fn a_job_that_succeeds_after_a_failure_is_done() {
         .lock()
         .unwrap()
         .extend([Err(JobError("flaky".into())), Ok(())]);
-    let id = r
-        .store
-        .insert_job(r.clock_now(), JobKind::Extract, Some(group()))
-        .await
-        .unwrap()
-        .id;
+    let id = daily_job(&*r.store, JobKind::Extract, r.clock_now()).await;
     let handle = r.start();
     sleep(mins(3)).await;
-    assert_eq!(r.state(id).await, TimerState::Done(TimerOutcome::JobOk));
-    assert_eq!(r.timer(id).await.attempts, 2);
+    assert!(r.waits_for_tomorrow(id).await);
+    assert_eq!(r.jobs.runs.lock().unwrap().len(), 2);
     r.shutdown.cancel();
     handle.await.unwrap();
 }
@@ -295,12 +276,7 @@ async fn a_job_that_succeeds_after_a_failure_is_done() {
 #[tokio::test(start_paused = true)]
 async fn an_expired_job_lease_lets_the_job_be_taken_over() {
     let r = rig(vec![], 4);
-    let id = r
-        .store
-        .insert_job(r.clock_now(), JobKind::Nightly, Some(group()))
-        .await
-        .unwrap()
-        .id;
+    let id = daily_job(&*r.store, JobKind::Nightly, r.clock_now()).await;
     let now = r.clock_now();
     let first = r
         .store
@@ -334,11 +310,8 @@ async fn concurrent_jobs_are_bounded() {
     };
     let r = rig_with(vec![], 4, cfg);
     *r.jobs.hold.lock().unwrap() = Duration::from_secs(100);
-    for _ in 0..3 {
-        r.store
-            .insert_job(r.clock_now(), JobKind::Report, None)
-            .await
-            .unwrap();
+    for kind in [JobKind::Extract, JobKind::Nightly, JobKind::Report] {
+        daily_job(&*r.store, kind, r.clock_now()).await;
     }
     let handle = r.start();
     sleep(Duration::from_secs(10)).await;
@@ -375,12 +348,7 @@ async fn shutting_down_cancels_a_running_task_and_records_it() {
 async fn shutting_down_drops_a_running_job_which_the_next_start_queues_again() {
     let r = rig(vec![], 4);
     *r.jobs.hold.lock().unwrap() = Duration::from_secs(3600);
-    let id = r
-        .store
-        .insert_job(r.clock_now(), JobKind::Nightly, None)
-        .await
-        .unwrap()
-        .id;
+    let id = daily_job(&*r.store, JobKind::Nightly, r.clock_now()).await;
     let handle = r.start();
     sleep(SETTLE).await;
     assert!(matches!(r.state(id).await, TimerState::Claimed { .. }));
@@ -451,12 +419,7 @@ async fn a_job_longer_than_its_lease_is_not_taken_over_while_it_runs() {
     };
     let r = rig_with(vec![], 4, cfg);
     *r.jobs.hold.lock().unwrap() = Duration::from_secs(300);
-    let id = r
-        .store
-        .insert_job(r.clock_now(), JobKind::Nightly, None)
-        .await
-        .unwrap()
-        .id;
+    let id = daily_job(&*r.store, JobKind::Nightly, r.clock_now()).await;
     let handle = r.start();
     sleep(Duration::from_secs(200)).await;
     assert_eq!(
@@ -466,10 +429,7 @@ async fn a_job_longer_than_its_lease_is_not_taken_over_while_it_runs() {
     );
     assert!(matches!(r.state(id).await, TimerState::Claimed { .. }));
     sleep(Duration::from_secs(200)).await;
-    assert!(matches!(
-        r.state(id).await,
-        TimerState::Done(TimerOutcome::JobOk)
-    ));
+    assert!(r.waits_for_tomorrow(id).await);
     assert_eq!(r.jobs.runs.lock().unwrap().len(), 1);
     r.shutdown.cancel();
     handle.await.unwrap();
@@ -489,16 +449,8 @@ async fn a_job_that_comes_due_between_two_clock_readings_is_not_stranded() {
     // The tick reads START and finds nothing due; the job is due at START + 1, which the next
     // reading already shows. It must count as coming due, not as due-but-blocked.
     let r = rig(vec![], 4);
-    let id = r
-        .store
-        .insert_job(
-            qbot_core::UnixMillis::new(START + 1),
-            JobKind::Extract,
-            Some(group()),
-        )
-        .await
-        .unwrap()
-        .id;
+    let due = qbot_core::UnixMillis::new(START + 1);
+    let id = daily_job(&*r.store, JobKind::Extract, due).await;
     let scheduler = std::sync::Arc::new(qbot_sched::Scheduler::new(
         r.store.clone(),
         r.supervisor.clone(),
@@ -512,7 +464,7 @@ async fn a_job_that_comes_due_between_two_clock_readings_is_not_stranded() {
         async move { scheduler.run(shutdown).await }
     });
     sleep(mins(1)).await;
-    assert_eq!(r.state(id).await, TimerState::Done(TimerOutcome::JobOk));
+    assert!(r.waits_for_tomorrow(id).await);
     r.shutdown.cancel();
     handle.await.unwrap();
 }
@@ -520,10 +472,7 @@ async fn a_job_that_comes_due_between_two_clock_readings_is_not_stranded() {
 #[tokio::test(start_paused = true)]
 async fn a_store_that_cannot_say_what_comes_due_next_is_asked_again() {
     let r = rig(vec![], 4);
-    r.store
-        .insert_job(r.clock_now().plus(mins(10)), JobKind::Nightly, None)
-        .await
-        .unwrap();
+    daily_job(&*r.store, JobKind::Nightly, r.clock_now().plus(mins(10))).await;
     r.store.fail_next_due(1);
     let handle = r.start();
     // Nothing notifies the loop: only asking the store again finds the job.

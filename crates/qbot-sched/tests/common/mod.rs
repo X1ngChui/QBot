@@ -14,8 +14,8 @@ use qbot_core::{Clock, GroupId, TimerId, UnixMillis};
 use qbot_llm::ReasoningEffort;
 use qbot_llm::fake::{FakeProvider, FakeReply, Step};
 use qbot_sched::{
-    JobError, JobKind, JobRunner, MemoryTimerStore, Scheduler, SchedulerConfig, TaskLimits,
-    TaskService, Timer, TimerState, TokioClock, Zone,
+    JobError, JobKind, JobRunner, MemoryTimerStore, Repeat, Rule, Scheduler, SchedulerConfig,
+    TaskLimits, TaskService, Timer, TimerKind, TimerState, TimerStore, TokioClock, Zone,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -72,21 +72,21 @@ pub fn done() -> Step {
 #[derive(Default)]
 pub struct ScriptedJobs {
     pub results: Mutex<VecDeque<Result<(), JobError>>>,
-    pub runs: Mutex<Vec<(JobKind, Option<GroupId>, UnixMillis)>>,
+    pub runs: Mutex<Vec<(JobKind, UnixMillis)>>,
     pub clock: Mutex<Option<Arc<dyn Clock>>>,
     pub hold: Mutex<Duration>,
 }
 
 #[async_trait]
 impl JobRunner for ScriptedJobs {
-    async fn run(&self, kind: JobKind, group: Option<GroupId>) -> Result<(), JobError> {
+    async fn run(&self, kind: JobKind) -> Result<(), JobError> {
         let now = self
             .clock
             .lock()
             .unwrap()
             .as_ref()
             .map_or(UnixMillis::new(0), |c| c.now());
-        self.runs.lock().unwrap().push((kind, group, now));
+        self.runs.lock().unwrap().push((kind, now));
         let hold = *self.hold.lock().unwrap();
         if !hold.is_zero() {
             tokio::time::sleep(hold).await;
@@ -180,14 +180,36 @@ impl Rig {
     }
 
     pub async fn state(&self, id: TimerId) -> TimerState {
-        use qbot_sched::TimerStore;
-        self.store.get(id).await.unwrap().unwrap().state
+        self.timer(id).await.state
+    }
+
+    /// Whether a daily job's occurrence is over: it waits for the next one, its attempts
+    /// started over.
+    pub async fn waits_for_tomorrow(&self, id: TimerId) -> bool {
+        let timer = self.timer(id).await;
+        let tomorrow = UnixMillis::new(START).plus(Duration::from_secs(24 * 3600));
+        timer.state == TimerState::Pending && timer.due_at >= tomorrow && timer.attempts == 0
     }
 
     pub async fn timer(&self, id: TimerId) -> Timer {
-        use qbot_sched::TimerStore;
         self.store.get(id).await.unwrap().unwrap()
     }
+}
+
+/// Schedule a daily job of `kind`, due first at `due`; returns its timer.
+pub async fn daily_job(store: &dyn TimerStore, kind: JobKind, due: UnixMillis) -> TimerId {
+    let daily = Repeat {
+        rule: Rule::interval(Duration::from_secs(24 * 3600)).unwrap(),
+        zone: Zone::get("UTC").unwrap(),
+    };
+    store.schedule_job(kind, &daily, due).await.unwrap();
+    for n in 1.. {
+        let timer = store.get(TimerId::new(n)).await.unwrap().unwrap();
+        if matches!(timer.kind, TimerKind::Job { kind: k, .. } if k == kind) {
+            return timer.id;
+        }
+    }
+    unreachable!()
 }
 
 pub fn mins(n: u64) -> Duration {

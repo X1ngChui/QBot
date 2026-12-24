@@ -44,7 +44,7 @@ fn runs(r: &Rig) -> Vec<(JobKind, i64)> {
         .lock()
         .unwrap()
         .iter()
-        .map(|(kind, _, at)| (*kind, (at.get() - START) / 60_000))
+        .map(|(kind, at)| (*kind, (at.get() - START) / 60_000))
         .collect()
 }
 

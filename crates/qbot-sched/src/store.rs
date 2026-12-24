@@ -48,12 +48,6 @@ pub trait TimerStore: Send + Sync {
         new: NewWake,
         max_pending: usize,
     ) -> Result<Timer, StoreError>;
-    async fn insert_job(
-        &self,
-        due_at: UnixMillis,
-        kind: JobKind,
-        group: Option<GroupId>,
-    ) -> Result<Timer, StoreError>;
     async fn get(&self, id: TimerId) -> Result<Option<Timer>, StoreError>;
     /// Pending and running tasks of a group, soonest first.
     async fn list_active_wakes(
@@ -205,30 +199,6 @@ impl TimerStore for MemoryTimerStore {
                 repeat: new.repeat,
                 last: None,
             }),
-            state: TimerState::Pending,
-            attempts: 0,
-        };
-        inner.timers.insert(id, timer.clone());
-        Ok(timer)
-    }
-
-    async fn insert_job(
-        &self,
-        due_at: UnixMillis,
-        kind: JobKind,
-        group: Option<GroupId>,
-    ) -> Result<Timer, StoreError> {
-        let mut inner = self.lock();
-        inner.next_id += 1;
-        let id = TimerId::new(inner.next_id);
-        let timer = Timer {
-            id,
-            due_at,
-            kind: TimerKind::Job {
-                kind,
-                group,
-                repeat: None,
-            },
             state: TimerState::Pending,
             attempts: 0,
         };
@@ -466,7 +436,6 @@ impl TimerStore for MemoryTimerStore {
                 due_at: first,
                 kind: TimerKind::Job {
                     kind,
-                    group: None,
                     repeat: Some(repeat.clone()),
                 },
                 state: TimerState::Pending,

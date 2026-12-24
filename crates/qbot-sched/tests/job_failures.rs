@@ -5,8 +5,8 @@
 mod common;
 
 use std::collections::HashSet;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -25,6 +25,8 @@ struct FlakyLease {
     inner: Arc<MemoryTimerStore>,
     fail: AtomicUsize,
     fail_finish: AtomicUsize,
+    /// The outcomes recorded for occurrences.
+    ended: Mutex<Vec<TimerOutcome>>,
 }
 
 fn take(counter: &AtomicUsize) -> bool {
@@ -37,14 +39,6 @@ fn take(counter: &AtomicUsize) -> bool {
 impl TimerStore for FlakyLease {
     async fn insert_wake(&self, d: UnixMillis, n: NewWake, m: usize) -> Result<Timer, StoreError> {
         self.inner.insert_wake(d, n, m).await
-    }
-    async fn insert_job(
-        &self,
-        d: UnixMillis,
-        k: JobKind,
-        g: Option<GroupId>,
-    ) -> Result<Timer, StoreError> {
-        self.inner.insert_job(d, k, g).await
     }
     async fn get(&self, id: TimerId) -> Result<Option<Timer>, StoreError> {
         self.inner.get(id).await
@@ -95,6 +89,7 @@ impl TimerStore for FlakyLease {
         if take(&self.fail_finish) {
             return Err(StoreError::Backend("connection reset".into()));
         }
+        self.ended.lock().unwrap().push(o.clone());
         self.inner.finish_occurrence(id, occurrence, o, next).await
     }
     async fn retry_job(&self, id: TimerId, at: UnixMillis) -> Result<(), StoreError> {
@@ -130,11 +125,9 @@ async fn one_failed_lease_extension_does_not_let_a_running_job_start_again() {
         inner: r.store.clone(),
         fail: AtomicUsize::new(1),
         fail_finish: AtomicUsize::new(0),
+        ended: Mutex::default(),
     });
-    flaky
-        .insert_job(UnixMillis::new(START), JobKind::Nightly, None)
-        .await
-        .unwrap();
+    daily_job(&*flaky, JobKind::Nightly, UnixMillis::new(START)).await;
     let scheduler = Arc::new(Scheduler::new(
         flaky.clone(),
         r.supervisor.clone(),
@@ -165,6 +158,7 @@ async fn a_store_failure_while_recording_an_occurrence_does_not_stop_a_repeating
         inner: r.store.clone(),
         fail: AtomicUsize::new(0),
         fail_finish: AtomicUsize::new(2),
+        ended: Mutex::default(),
     });
     let wake = Arc::new(tokio::sync::Notify::new());
     let service = TaskService::new(
@@ -223,7 +217,7 @@ struct Panicking(AtomicUsize);
 
 #[async_trait]
 impl qbot_sched::JobRunner for Panicking {
-    async fn run(&self, _: JobKind, _: Option<GroupId>) -> Result<(), qbot_sched::JobError> {
+    async fn run(&self, _: JobKind) -> Result<(), qbot_sched::JobError> {
         self.0.fetch_add(1, Ordering::SeqCst);
         panic!("a bug in the job");
     }
@@ -236,15 +230,16 @@ async fn a_panicking_job_fails_like_an_error_and_is_given_up_on() {
         ..SchedulerConfig::default()
     };
     let r = rig_with(vec![], 4, cfg.clone());
-    let id = r
-        .store
-        .insert_job(UnixMillis::new(START), JobKind::Extract, Some(group()))
-        .await
-        .unwrap()
-        .id;
+    let store = Arc::new(FlakyLease {
+        inner: r.store.clone(),
+        fail: AtomicUsize::new(0),
+        fail_finish: AtomicUsize::new(0),
+        ended: Mutex::default(),
+    });
+    let id = daily_job(&*store, JobKind::Extract, UnixMillis::new(START)).await;
     let jobs = Arc::new(Panicking(AtomicUsize::new(0)));
     let scheduler = Arc::new(Scheduler::new(
-        r.store.clone(),
+        store.clone(),
         r.supervisor.clone(),
         r.clock.clone(),
         jobs.clone(),
@@ -258,13 +253,13 @@ async fn a_panicking_job_fails_like_an_error_and_is_given_up_on() {
     // The backoff before the fifth attempt adds up to well under three hours.
     sleep(Duration::from_secs(3 * 3600)).await;
     let runs = jobs.0.load(Ordering::SeqCst);
-    let timer = r.timer(id).await;
+    let over = r.waits_for_tomorrow(id).await;
     r.shutdown.cancel();
     handle.await.unwrap();
     assert_eq!(runs, 5, "retried up to the attempt limit, then given up");
     assert!(
-        matches!(&timer.state, qbot_sched::TimerState::Done(TimerOutcome::JobFailed(why)) if why.contains("panicked")),
+        over && matches!(&store.ended.lock().unwrap()[..], [TimerOutcome::JobFailed(why)] if why.contains("panicked")),
         "{:?}",
-        timer.state
+        store.ended
     );
 }

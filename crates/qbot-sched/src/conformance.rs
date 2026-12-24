@@ -349,52 +349,48 @@ async fn finishing(store: &dyn TimerStore) {
 async fn jobs(store: &dyn TimerStore) {
     drain(store).await;
     let lease = Duration::from_secs(60);
-    let job = store
-        .insert_job(at(100), JobKind::Extract, Some(group(5001)))
+    store
+        .schedule_job(JobKind::Extract, &hourly(), at(100))
         .await
         .unwrap();
-    assert_eq!(
-        job.kind,
-        TimerKind::Job {
-            kind: JobKind::Extract,
-            group: Some(group(5001)),
-            repeat: None,
-        }
-    );
-    let global = store
-        .insert_job(at(110), JobKind::Nightly, None)
+    store
+        .schedule_job(JobKind::Nightly, &hourly(), at(110))
         .await
         .unwrap();
-    assert_eq!(
-        global.kind,
-        TimerKind::Job {
-            kind: JobKind::Nightly,
-            group: None,
-            repeat: None,
-        }
-    );
 
     assert!(
         store.claim_due_job(at(99), lease).await.unwrap().is_none(),
         "not due"
     );
-    let claimed = store.claim_due_job(at(100), lease).await.unwrap().unwrap();
-    assert_eq!(claimed.id, job.id);
+    let job = store.claim_due_job(at(100), lease).await.unwrap().unwrap();
     assert_eq!(
-        claimed.state,
+        job.kind,
+        TimerKind::Job {
+            kind: JobKind::Extract,
+            repeat: Some(hourly()),
+        }
+    );
+    assert_eq!(
+        job.state,
         TimerState::Claimed {
             lease_until: Some(at(160))
         }
     );
-    assert_eq!(claimed.attempts, 1);
+    assert_eq!(job.attempts, 1);
     // Wakes are never handed to the job worker.
     let w = store
         .insert_wake(at(0), wake(group(5002), "w"), 50)
         .await
         .unwrap();
-    let next = store.claim_due_job(at(120), lease).await.unwrap().unwrap();
-    assert_eq!(
-        next.id, global.id,
+    let nightly = store.claim_due_job(at(120), lease).await.unwrap().unwrap();
+    assert!(
+        matches!(
+            nightly.kind,
+            TimerKind::Job {
+                kind: JobKind::Nightly,
+                ..
+            }
+        ),
         "the held job is skipped while its lease lasts"
     );
     assert!(store.claim_due_job(at(121), lease).await.unwrap().is_none());
@@ -413,7 +409,10 @@ async fn jobs(store: &dyn TimerStore) {
         }
     );
 
-    store.finish(global.id, TimerOutcome::JobOk).await.unwrap();
+    store
+        .finish_occurrence(nightly.id, at(110), TimerOutcome::JobOk, at(9_000))
+        .await
+        .unwrap();
 
     // Retrying returns a claimed job to pending, due later.
     store.retry_job(job.id, at(500)).await.unwrap();
@@ -439,7 +438,10 @@ async fn jobs(store: &dyn TimerStore) {
         ),
         "wakes are not retried"
     );
-    store.finish(job.id, TimerOutcome::JobOk).await.unwrap();
+    store
+        .finish_occurrence(job.id, at(500), TimerOutcome::JobOk, at(9_000))
+        .await
+        .unwrap();
 }
 
 async fn next_due_and_recovery(store: &dyn TimerStore) {
@@ -460,16 +462,15 @@ async fn next_due_and_recovery(store: &dyn TimerStore) {
         .unwrap();
     assert_eq!(store.next_due().await.unwrap(), Some(at(2_000_100)));
 
-    let job = store
-        .insert_job(at(2_000_000), JobKind::Report, None)
+    store
+        .schedule_job(JobKind::Report, &hourly(), at(2_000_000))
         .await
         .unwrap();
-    let claimed = store
+    let job = store
         .claim_due_job(at(2_000_000), Duration::from_secs(30))
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(claimed.id, job.id);
     assert_eq!(
         store.next_due().await.unwrap(),
         Some(at(2_000_030)),
@@ -504,10 +505,16 @@ async fn leases_and_schedules(store: &dyn TimerStore) {
     drain(store).await;
 
     // A claimed job's lease can be extended, and only while it is claimed.
-    let job = store
-        .insert_job(at(0), JobKind::Nightly, None)
+    store
+        .schedule_job(JobKind::Nightly, &hourly(), at(0))
         .await
         .unwrap();
+    let job = store
+        .claim_due_job(at(0), Duration::from_secs(5))
+        .await
+        .unwrap()
+        .unwrap();
+    store.retry_job(job.id, at(0)).await.unwrap();
     assert!(
         matches!(
             store.extend_lease(job.id, at(10)).await,
@@ -537,7 +544,7 @@ async fn leases_and_schedules(store: &dyn TimerStore) {
         .unwrap();
     assert_eq!(
         (taken.id, taken.attempts),
-        (job.id, 2),
+        (job.id, 3),
         "once the extended lease lapses it is taken over"
     );
     store.finish(job.id, TimerOutcome::JobOk).await.unwrap();
@@ -573,7 +580,6 @@ async fn leases_and_schedules(store: &dyn TimerStore) {
             1,
             &TimerKind::Job {
                 kind: JobKind::Nightly,
-                group: None,
                 repeat: Some(daily.clone()),
             }
         ),
@@ -629,31 +635,22 @@ async fn leases_and_schedules(store: &dyn TimerStore) {
     let moved = store.get(nightly.id).await.unwrap().unwrap();
     assert_eq!((moved.repeat(), moved.due_at), (Some(&hourly()), at(3000)));
 
-    // Each kind has its own job, and a job queued by hand is not a schedule.
+    // Each kind has its own job.
     store
         .schedule_job(JobKind::Report, &daily, at(4000))
         .await
         .unwrap();
-    let once = store
-        .insert_job(at(3500), JobKind::Nightly, None)
-        .await
-        .unwrap();
     let mut due = Vec::new();
     while let Some(t) = store.claim_due_job(at(4000), lease).await.unwrap() {
-        let TimerKind::Job { kind, repeat, .. } = &t.kind else {
+        let TimerKind::Job { kind, .. } = &t.kind else {
             panic!()
         };
-        due.push((t.due_at, *kind, repeat.is_some()));
+        due.push((t.due_at, *kind));
     }
     assert_eq!(
         due,
-        [
-            (at(3000), JobKind::Nightly, true),
-            (at(3500), JobKind::Nightly, false),
-            (at(4000), JobKind::Report, true),
-        ]
+        [(at(3000), JobKind::Nightly), (at(4000), JobKind::Report),]
     );
-    store.finish(once.id, TimerOutcome::JobOk).await.unwrap();
 
     // A scheduled job the process died during is queued again: jobs are idempotent.
     assert_eq!(store.recover(at(4000)).await.unwrap().requeued, 2);

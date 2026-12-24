@@ -118,13 +118,11 @@ struct Jobs {
 
 #[async_trait::async_trait]
 impl JobRunner for Jobs {
-    async fn run(&self, kind: JobKind, group: Option<GroupId>) -> Result<(), JobError> {
-        match (kind, group) {
-            (JobKind::Nightly, _) => self.operations.nightly().await,
-            (JobKind::Report, _) => self.operations.daily_report().await,
-            // The memory batch of every group, or of one.
-            (JobKind::Extract, None) => self.episodes.run().await.map(|_| ()),
-            (JobKind::Extract, Some(group)) => self.episodes.batch_group(group).await.map(|_| ()),
+    async fn run(&self, kind: JobKind) -> Result<(), JobError> {
+        match kind {
+            JobKind::Nightly => self.operations.nightly().await,
+            JobKind::Report => self.operations.daily_report().await,
+            JobKind::Extract => self.episodes.run().await.map(|_| ()),
         }
     }
 }

@@ -34,7 +34,7 @@ pub struct JobError(pub String);
 /// Executes background jobs. Jobs must be idempotent: they can run again after a crash.
 #[async_trait]
 pub trait JobRunner: Send + Sync {
-    async fn run(&self, kind: JobKind, group: Option<GroupId>) -> Result<(), JobError>;
+    async fn run(&self, kind: JobKind) -> Result<(), JobError>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -310,12 +310,7 @@ impl Scheduler {
     }
 
     fn start_job(&self, timer: Timer) {
-        let TimerKind::Job {
-            kind,
-            group,
-            repeat,
-        } = timer.kind
-        else {
+        let TimerKind::Job { kind, repeat } = timer.kind else {
             return;
         };
         self.active
@@ -352,7 +347,7 @@ impl Scheduler {
             };
             // A panic in a job is a failure like any other, so it is retried and finally given
             // up on instead of leaving its claim to be taken again and again.
-            let run = std::panic::AssertUnwindSafe(jobs.run(kind, group)).catch_unwind();
+            let run = std::panic::AssertUnwindSafe(jobs.run(kind)).catch_unwind();
             let result = tokio::select! {
                 () = stop.cancelled() => return,
                 result = run => result.unwrap_or_else(|panic| {

@@ -39,7 +39,7 @@ pub struct LastRun {
 pub enum JobKind {
     /// The whole nightly pipeline, in order: decay, backup, cleanup.
     Nightly,
-    /// Extract every complete slice of one group.
+    /// The memory batch: every group's new lines become episodes, names and memories.
     Extract,
     /// The daily report to the owners.
     Report,
@@ -50,8 +50,8 @@ pub enum TimerKind {
     Wake(WakeSpec),
     Job {
         kind: JobKind,
-        group: Option<GroupId>,
-        /// A maintenance schedule: the job comes due again by this rule after each occurrence.
+        /// The rule the job comes due by again after each occurrence. Every job has one; rows
+        /// of finished one-off jobs from before that have none.
         repeat: Option<Repeat>,
     },
 }
@@ -77,7 +77,7 @@ impl TimerKind {
     pub fn group(&self) -> Option<GroupId> {
         match self {
             TimerKind::Wake(spec) => Some(spec.group),
-            TimerKind::Job { group, .. } => *group,
+            TimerKind::Job { .. } => None,
         }
     }
 }

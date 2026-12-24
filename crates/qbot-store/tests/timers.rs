@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use common::*;
 use qbot_context::RunEnd;
-use qbot_core::{GroupId, UnixMillis};
+use qbot_core::{GroupId, TimerId, UnixMillis};
 use qbot_sched::{
     LastRun, NewWake, Origin, Repeat, Rule, StoreError, TimerOutcome, TimerState, TimerStore, Zone,
 };
@@ -214,5 +214,23 @@ async fn a_repeating_task_survives_a_restart_without_replaying_its_occurrence() 
             .is_none(),
         "nothing is due until the next occurrence"
     );
+    db.drop_db().await;
+}
+
+#[tokio::test]
+async fn a_finished_one_off_job_of_a_group_still_loads() {
+    let db = db!();
+    let store = PgTimerStore::new(db.pool().clone(), ManualClock::new(T0));
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO timer (kind, due_ms, state, outcome, created_ms, group_id, job_kind) \
+         VALUES ('job', 0, 'done', 'job_ok', 0, 7, 'extract') RETURNING id",
+    )
+    .fetch_one(db.pool())
+    .await
+    .unwrap();
+    let id = TimerId::new(u64::try_from(id).unwrap());
+    let job = store.get(id).await.unwrap().unwrap();
+    assert_eq!(job.state, TimerState::Done(TimerOutcome::JobOk));
+    assert_eq!(job.repeat(), None);
     db.drop_db().await;
 }

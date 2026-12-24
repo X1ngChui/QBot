@@ -219,13 +219,8 @@ fn to_timer(row: &PgRow) -> Result<Timer, StoreError> {
         "job" => {
             let kind =
                 job_kind_parse(&row.get::<Option<String>, _>("job_kind").unwrap_or_default())?;
-            let group = row
-                .get::<Option<i64>, _>("group_id")
-                .map(|g| GroupId::new(g).map_err(|e| StoreError::corrupt(e.to_string())))
-                .transpose()?;
             TimerKind::Job {
                 kind,
-                group,
                 repeat: repeat_parse(row)?,
             }
         }
@@ -344,27 +339,6 @@ impl TimerStore for PgTimerStore {
             .await
             .map_err(backend)?;
         tx.commit().await.map_err(backend)?;
-        timer(&row)
-    }
-
-    async fn insert_job(
-        &self,
-        due_at: UnixMillis,
-        kind: JobKind,
-        group: Option<GroupId>,
-    ) -> Result<Timer, TimerStoreError> {
-        let sql = format!(
-            "INSERT INTO timer (kind, due_ms, state, created_ms, group_id, job_kind) \
-             VALUES ('job', $1, 'pending', $2, $3, $4) RETURNING {COLS}"
-        );
-        let row = sqlx::query(&sql)
-            .bind(due_at.get())
-            .bind(self.clock.now().get())
-            .bind(group.map(GroupId::get))
-            .bind(job_kind_text(kind))
-            .fetch_one(&self.pool)
-            .await
-            .map_err(backend)?;
         timer(&row)
     }
 

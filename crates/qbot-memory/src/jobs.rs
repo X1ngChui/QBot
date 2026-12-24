@@ -148,7 +148,7 @@ impl EpisodeJobs {
         let mut stored = 0;
         let mut failures = Vec::new();
         for group in self.episodes.groups().await.map_err(failed)? {
-            match self.batch_group_locked(group).await {
+            match self.batch_group(group).await {
                 Ok(n) => stored += n,
                 Err(error) => {
                     tracing::error!(group = group.get(), error = %error.0, "a group's batch failed");
@@ -166,11 +166,6 @@ impl EpisodeJobs {
     /// One group's batch; returns how many episodes were stored. Every provider call is recorded
     /// as the group's extraction.
     pub async fn batch_group(&self, group: GroupId) -> Result<usize, JobError> {
-        let _one_at_a_time = self.running.lock().await;
-        self.batch_group_locked(group).await
-    }
-
-    async fn batch_group_locked(&self, group: GroupId) -> Result<usize, JobError> {
         attributed(
             Attribution::group(Purpose::Extraction, group),
             self.batch(group),
