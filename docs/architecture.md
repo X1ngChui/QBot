@@ -314,7 +314,9 @@ enum Outcome { Ok, Error(ErrorKind), Refused(RefusalReason), Interrupted }
 - **Pictures.** `send_typst` (`{source, reply_to?}`) draws Typst source and sends it as one message,
   quoting under the same rule as `[reply:ID]`. The quote, the message limit and the source are all
   checked before anything is sent; a source that gives no picture is an error that says why, with
-  the compiler's messages by line, so the model can correct it. The limit is one count for both
+  the compiler's messages by line, so the model can correct it. A Typst
+  reference (`prompts/typst.md`) is part of the tool's own text and so of the cached prefix; a test
+  compiles every example in it. The limit is one count for both
   tools, and what became of a send is counted and reported by the same code (`send::Sender`).
 - **Tool choice per turn.** Every turn of a run must call a tool (a turn without one ends the
   run), but a turn asks for `ToolChoice::Auto`, not a forced choice: the reply keeps its

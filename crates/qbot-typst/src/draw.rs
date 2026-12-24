@@ -255,4 +255,21 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn every_example_the_model_is_given_works() {
+        let reference = qbot_wording::TYPST_REFERENCE;
+        let examples: Vec<&str> = reference
+            .split("```typst\n")
+            .skip(1)
+            .map(|rest| rest.split("\n```").next().unwrap())
+            .collect();
+        assert_eq!(examples.len(), reference.matches("```").count() / 2);
+        for example in examples {
+            let warnings = typst::compile::<PagedDocument>(&OneSource::new(example)).warnings;
+            let picture = draw(example);
+            assert!(picture.is_ok(), "{example}\n{picture:?}");
+            assert!(warnings.is_empty(), "{example}\n{warnings:?}");
+        }
+    }
 }

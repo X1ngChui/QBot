@@ -105,7 +105,8 @@ paid API. Build the image with `docker build -f deploy/Dockerfile .`; deployment
   test fixtures; tests build CJK input from `\u` escapes.
 - **Wording is data.** Instruction templates are `prompts/*.md` (closed slot sets, tested); every
   short model-facing text is in `prompts/wording.toml` behind `qbot-wording`'s `Text` enum;
-  member-facing text is a typed `Msg` in `qbot-i18n` with Fluent catalogs. Markers the code writes
+  member-facing text is a typed `Msg` in `qbot-i18n` with Fluent catalogs. The Typst reference in
+  `send_typst`'s text is `prompts/typst.md`; a test compiles its examples. Markers the code writes
   and parses stay in code. Run a changed prompt through `qbot-eval`.
 - **Configuration holds only what a deployment may choose** (`crates/qbot-config/defaults.toml` is
   the whole schema; unknown keys are rejected). Internal tuning is the `Default` of the owning

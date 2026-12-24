@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use qbot_agent::{Delivery, Drawing, Effect, OutSegment, Tool, ToolCx, ToolError, ToolOutput};
-use qbot_wording::{Text, say};
+use qbot_wording::{TYPST_REFERENCE, Text, say};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -161,7 +161,13 @@ impl Tool for SendTypst {
 
     fn parameters(&self) -> Vec<(&'static str, String)> {
         vec![
-            ("source", say(Text::SendTypstParamSource {})),
+            (
+                "source",
+                format!(
+                    "{}\n\n{TYPST_REFERENCE}",
+                    say(Text::SendTypstParamSource {})
+                ),
+            ),
             ("reply_to", say(Text::SendTypstParamReplyTo {})),
         ]
     }

@@ -10,6 +10,10 @@ use std::sync::LazyLock;
 /// The wording file, compiled in.
 pub const SOURCE: &str = include_str!("../../../prompts/wording.toml");
 
+/// How to write Typst, part of the text of `send_typst`. Appended as it is, since Typst is full of
+/// braces.
+pub const TYPST_REFERENCE: &str = include_str!("../../../prompts/typst.md");
+
 static TEXTS: LazyLock<HashMap<String, String>> = LazyLock::new(|| flatten(SOURCE));
 
 /// Every string in the file under its dotted key. A file that does not parse yields nothing; the

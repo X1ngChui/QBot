@@ -257,3 +257,11 @@ async fn a_failed_lookup_stops_nothing() {
     assert_eq!(results[2].outcome, Outcome::Ok);
     assert_eq!(texts(&r), ["hello"]);
 }
+
+#[test]
+fn the_reference_is_part_of_the_tool_text() {
+    let tool =
+        qbot_tools::SendTypst::new(rig(vec![]).world.clone(), 4, std::sync::Arc::new(Sketch));
+    let source = &qbot_agent::Tool::parameters(&tool)[0].1;
+    assert!(source.ends_with(qbot_wording::TYPST_REFERENCE), "{source}");
+}
