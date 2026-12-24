@@ -178,11 +178,9 @@ shows: the group nickname, else the account nickname.
 ## 5. Compaction alignment
 
 An episode covers an exact range and its summary never changes, so it is exactly what can stand
-in for older chat. `compose(lines, episodes, keep_tail)` shows this: lines wholly inside an
-episode and before the raw tail become one recap; partly covered episodes and the tail stay raw;
-every line appears exactly once. The history window (architecture.md section 7) passes it the
-newest `history.summaries` episodes before the raw part and only their lines, so every run
-between two batches starts from the same summaries and the provider's prefix cache holds for the
+in for older chat. The history window (architecture.md section 7) starts the raw lines at the
+start of an episode and shows the newest `history.summaries` episodes before it as their
+summaries, so no line is shown both ways and every run between two batches starts from the same summaries and the provider's prefix cache holds for the
 day. A run refused as too long leaves out the older part of the raw lines (a `Trim` item), never
 a summary.
 

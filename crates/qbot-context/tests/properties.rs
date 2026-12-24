@@ -2,7 +2,7 @@
 
 use proptest::prelude::*;
 use qbot_context::*;
-use qbot_core::{CallId, ItemSeq};
+use qbot_core::CallId;
 use serde_json::json;
 
 #[derive(Debug, Clone)]
@@ -10,7 +10,7 @@ enum Op {
     Turn(u8),
     Resolve(u8),
     Interrupt,
-    Summarize(u8, u8),
+    Summarize,
 }
 
 fn op() -> impl Strategy<Value = Op> {
@@ -18,7 +18,7 @@ fn op() -> impl Strategy<Value = Op> {
         (0u8..4).prop_map(Op::Turn),
         any::<u8>().prop_map(Op::Resolve),
         Just(Op::Interrupt),
-        (any::<u8>(), any::<u8>()).prop_map(|(a, b)| Op::Summarize(a, b)),
+        Just(Op::Summarize),
     ]
 }
 
@@ -56,14 +56,8 @@ fn apply(t: &mut Transcript, ops: &[Op]) {
             Op::Interrupt => {
                 t.close_interrupted();
             }
-            Op::Summarize(a, b) => {
-                let len = t.len().max(1);
-                let (from, to) = (*a as usize % len, *b as usize % (len + 1));
-                let _ = t.append(Item::Summary(Summary {
-                    from: ItemSeq::new(from as u32),
-                    to: ItemSeq::new(to as u32),
-                    text: "s".into(),
-                }));
+            Op::Summarize => {
+                let _ = t.append(Item::Summary(Summary { text: "s".into() }));
             }
         }
     }

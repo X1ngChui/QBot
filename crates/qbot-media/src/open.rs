@@ -218,7 +218,7 @@ impl Tool for OpenImages {
                     id: picture.message.to_string(),
                 }))
             })?;
-            if !cx.view.has_message(message) {
+            if !cx.view.has_message(message) && !cx.state.was_shown(message) {
                 return Err(ToolError::InvalidArguments(say(
                     Text::OpenImagesNotInChat {
                         id: picture.message.to_string(),

@@ -39,11 +39,8 @@ struct World {
     echo_delay: Duration,
     pending_chatter: Vec<(AccountId, MemberNo, String)>,
     dice: u32,
-    recaps: Vec<crate::env::Recap>,
-    /// Where the raw part starts in the window offered to runs; after the recaps when unset.
-    raw: Option<usize>,
-    /// Where runs left the raw part starting (archive ordinals, the window's first line being 1),
-    /// in order.
+    summaries_offered: Vec<String>,
+    /// Where runs left the window starting (archive ordinals, its first line being 1), in order.
     cuts: Vec<u64>,
     undelivered_note: Option<Instruction>,
     /// Timestamp for the next line, advancing a second per line; 0 uses the message number.
@@ -155,19 +152,14 @@ impl SimWorld {
         });
     }
 
-    /// Where the raw part of the window offered to runs begins (an index into the window).
-    pub fn set_raw(&self, raw: usize) {
-        self.lock().raw = Some(raw);
-    }
-
-    /// Where runs left the raw part starting, in order.
+    /// Where runs left the window starting, in order.
     pub fn cuts(&self) -> Vec<u64> {
         self.lock().cuts.clone()
     }
 
-    /// Recaps offered to runs, as the prompt layer would from episodes.
-    pub fn set_recaps(&self, recaps: Vec<crate::env::Recap>) {
-        self.lock().recaps = recaps;
+    /// Summaries offered to runs, as the prompt layer would from episodes.
+    pub fn set_summaries(&self, summaries: &[&str]) {
+        self.lock().summaries_offered = summaries.iter().map(|s| (*s).to_owned()).collect();
     }
 
     pub fn set_muted(&self, muted: bool) {
@@ -372,18 +364,12 @@ impl ContextSource for SimWorld {
                     template_hash: "sim".into(),
                 },
             ],
+            summaries: world.summaries_offered.clone(),
             window,
+            first_ordinal: 1,
             members: Vec::new(),
             trigger_note,
             cursor,
-            recaps: world.recaps.clone(),
-            raw: world
-                .raw
-                .unwrap_or_else(|| world.recaps.iter().map(|r| r.lines.end).max().unwrap_or(0)),
-            raw_ordinal: 1 + world
-                .raw
-                .unwrap_or_else(|| world.recaps.iter().map(|r| r.lines.end).max().unwrap_or(0))
-                as u64,
             undelivered_note: world.undelivered_note.clone(),
         })
     }

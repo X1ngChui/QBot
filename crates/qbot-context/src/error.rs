@@ -13,16 +13,6 @@ pub enum AppendError {
     UnknownCall(CallId),
     #[error("call {0:?} already has a result")]
     AlreadyResolved(CallId),
-    #[error("summary range {from}..{to} is empty or beyond the end of the transcript")]
-    BadSummaryRange { from: u32, to: u32 },
-    #[error("summary range overlaps an existing summary without containing it")]
-    SummaryOverlap,
-    #[error("summary range is already covered by an existing summary")]
-    SummaryAlreadyCovered,
-    #[error("summary range would split call {0:?} from its result")]
-    SummarySplitsCall(CallId),
-    #[error("summary range would hide an instruction")]
-    SummaryCoversInstruction,
     #[error("a trim must name a chat item and leave out more of it than before, at most all")]
     BadTrim,
     #[error("transcript is too long to index")]

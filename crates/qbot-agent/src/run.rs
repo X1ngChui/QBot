@@ -76,7 +76,7 @@ pub struct RunReport {
     pub sends: u32,
     /// Responses whose calls were not executed because of text outside a tool call.
     pub rejected: u32,
-    /// Where the run left the group's raw part starting (an archive ordinal), when the provider
+    /// Where the run left the group's window starting (an archive ordinal), when the provider
     /// found it too long: later runs start there too.
     pub cut: Option<u64>,
     pub transcript: Transcript,
@@ -104,8 +104,8 @@ struct Run<'a> {
     /// Reasoning was switched off for a forced turn; it stays off for the rest of the run, as
     /// `ForcedToolChoice::WithoutReasoning` requires.
     reasoning_off: bool,
-    /// The chat item holding the window's raw part, and how many of its lines are left out.
-    raw_item: Option<ItemSeq>,
+    /// The chat item holding the window, and how many of its lines are left out.
+    window_item: Option<ItemSeq>,
     trimmed: u32,
 }
 
@@ -123,7 +123,7 @@ pub async fn execute(deps: &RunDeps, input: &RunInput, cancel: &CancellationToke
         turns: 0,
         tool_calls: 0,
         error: None,
-        raw_item: None,
+        window_item: None,
         trimmed: 0,
         replied: false,
         rejected: 0,
@@ -180,7 +180,7 @@ pub async fn execute(deps: &RunDeps, input: &RunInput, cancel: &CancellationToke
         tool_calls: run.tool_calls,
         sends: run.state.sends(),
         rejected: run.rejected,
-        cut: (run.trimmed > 0).then(|| input.context.raw_ordinal + u64::from(run.trimmed)),
+        cut: (run.trimmed > 0).then(|| input.context.first_ordinal + u64::from(run.trimmed)),
         transcript: run.transcript,
     }
 }
@@ -261,34 +261,12 @@ impl Run<'_> {
         }
         self.view.absorb(&context.window);
         self.view.know(&context.members);
-        // Lines an episode may stand in for get their own chat item, so a summary can later
-        // replace exactly them.
-        let mut start = 0;
-        for recap in &context.recaps {
-            if recap.lines.start > start {
-                let lines = context.window[start..recap.lines.start].to_vec();
-                self.append(Item::Chat(ChatBatch::new(lines)))?;
-            }
-            let lines = context.window[recap.lines.clone()].to_vec();
-            let seq = self.append(Item::Chat(ChatBatch::new(lines)))?;
-            self.append(Item::Summary(Summary {
-                from: seq,
-                to: ItemSeq::new(seq.get() + 1),
-                text: recap.text.clone(),
-            }))?;
-            start = recap.lines.end;
+        for text in &context.summaries {
+            self.append(Item::Summary(Summary { text: text.clone() }))?;
         }
-        // The raw part is a chat item of its own, so a provider that finds the request too long
-        // can have lines left out at its start.
-        let raw = context.raw.clamp(start, context.window.len());
-        if raw > start {
-            let lines = context.window[start..raw].to_vec();
-            self.append(Item::Chat(ChatBatch::new(lines)))?;
-        }
-        if raw < context.window.len() || context.window.is_empty() {
-            let lines = context.window[raw..].to_vec();
-            let seq = self.append(Item::Chat(ChatBatch::new(lines)))?;
-            self.raw_item = (raw < context.window.len()).then_some(seq);
+        if !context.window.is_empty() || context.summaries.is_empty() {
+            let batch = ChatBatch::new(context.window.clone());
+            self.window_item = Some(self.append(Item::Chat(batch))?);
         }
         if let Some(note) = &context.trigger_note {
             self.append(Item::Instruction(note.clone()))?;
@@ -482,18 +460,18 @@ impl Run<'_> {
         self.persist().await
     }
 
-    /// The provider found the request too long: leave out lines at the start of the raw part
+    /// The provider found the request too long: leave out lines at the start of the window
     /// so it keeps about half the room it has. With the provider's limit and the request's size,
-    /// the raw part keeps half of what fits beside the rest of the request; without them, half of
+    /// the window keeps half of what fits beside the rest of the request; without them, half of
     /// itself. Halving rather than cutting to just under the limit leaves room to grow: the next
     /// cut, and the full-price re-send of what follows it, can come only after as many new tokens
-    /// as were kept. Returns whether anything was left out; nothing is when the raw part is gone
+    /// as were kept. Returns whether anything was left out; nothing is when the window is gone
     /// already, and the error then ends the run.
     async fn trim(&mut self, limit: Option<u64>, requested: Option<u64>) -> Result<bool, RunEnd> {
-        let Some(item) = self.raw_item else {
+        let Some(item) = self.window_item else {
             return Ok(false);
         };
-        let lines = &self.input.context.window[self.input.context.raw..];
+        let lines = &self.input.context.window;
         let trimmed = self.trimmed as usize;
         if trimmed >= lines.len() {
             return Ok(false);
@@ -526,7 +504,7 @@ impl Run<'_> {
             requested,
             left_out = cut,
             kept = lines.len() - cut as usize,
-            "the request was too long; earlier raw lines are left out"
+            "the request was too long; earlier lines are left out"
         );
         self.append(Item::Trim(Trim { item, lines: cut }))?;
         self.trimmed = cut;

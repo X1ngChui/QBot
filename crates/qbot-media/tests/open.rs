@@ -85,6 +85,29 @@ fn pic(message: i64, position: u32, sticker: bool) -> PictureArg {
 }
 
 #[tokio::test]
+async fn a_picture_opens_once_the_run_was_shown_its_message() {
+    let refs = Refs(HashMap::from([((10, "image", 0), reference("a"))]));
+    let store = ArchivedMedia::new(Arc::new(refs), Arc::new(Fetch::default()), 1000);
+    let tool = OpenImages(Arc::new(store));
+    let (view, state) = (ChatView::default(), RunState::default());
+    let cx = ToolCx {
+        group: group(),
+        run: RunId::new(1),
+        trigger: &Trigger::Spontaneous,
+        view: &view,
+        state: &state,
+        clock: &SystemClock,
+        renderer: &qbot_llm::PlainRenderer,
+    };
+    let open = || OpenImagesArgs {
+        pictures: vec![pic(10, 1, false)],
+    };
+    assert!(tool.call(&cx, open()).await.is_err());
+    state.note_shown(MessageId::new(10).unwrap(), None);
+    assert!(tool.call(&cx, open()).await.is_ok());
+}
+
+#[tokio::test]
 async fn pictures_open_by_message_and_position_and_are_fetched_once() {
     let refs = Refs(HashMap::from([
         ((10, "image", 0), reference("a")),

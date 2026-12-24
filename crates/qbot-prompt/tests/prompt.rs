@@ -1199,8 +1199,13 @@ fn texts(opened: &qbot_agent::OpenedContext) -> Vec<&str> {
     opened.window.iter().map(|l| l.text.as_str()).collect()
 }
 
-fn recap_ranges(opened: &qbot_agent::OpenedContext) -> Vec<std::ops::Range<usize>> {
-    opened.recaps.iter().map(|r| r.lines.clone()).collect()
+/// The episodes whose summaries are shown, by number, in order.
+fn summarized(opened: &qbot_agent::OpenedContext) -> Vec<&str> {
+    opened
+        .summaries
+        .iter()
+        .map(|text| text.split(", ").next().unwrap())
+        .collect()
 }
 
 fn addressed(message: i64) -> Trigger {
@@ -1220,24 +1225,18 @@ async fn history_is_the_newest_summaries_then_the_raw_part_from_the_last_batch()
         (11, 12, "now"),
     ];
     // The batch summarized lines 1-12; line 13 is newer. Two carried lines: the raw part begins
-    // at line 11, after the two newest summaries; nothing older is loaded.
+    // at line 11, after the two newest summaries; nothing older is shown.
     let ctx = windowed(13, &story, 2).await;
     let opened = ctx.open(g, &addressed(13)).await.unwrap();
+    assert_eq!(texts(&opened), ["line 11", "line 12", "line 13"]);
+    assert_eq!(opened.first_ordinal, 11);
     assert_eq!(
-        texts(&opened),
-        [
-            "line 5", "line 6", "line 7", "line 8", "line 9", "line 10", "line 11", "line 12",
-            "line 13"
-        ]
+        summarized(&opened),
+        ["episode 2", "episode 3"],
+        "a summary names its episode, so read_episode can open it"
     );
-    assert_eq!(recap_ranges(&opened), [0..4, 4..6]);
-    assert_eq!((opened.raw, opened.raw_ordinal), (6, 11));
-    assert!(opened.recaps[0].text.contains("summary of trip"));
-    assert!(
-        opened.recaps[0].text.starts_with("episode 2, "),
-        "a summary names its episode, so read_episode can open it: {}",
-        opened.recaps[0].text
-    );
+    assert!(opened.summaries[0].contains("summary of trip"));
+    assert!(opened.summaries[1].contains("summary of lunch"));
 
     // Three carried lines: the raw part begins where the episode holding the first of them does.
     let opened = windowed(13, &story, 3)
@@ -1245,9 +1244,9 @@ async fn history_is_the_newest_summaries_then_the_raw_part_from_the_last_batch()
         .open(g, &addressed(13))
         .await
         .unwrap();
-    assert_eq!(texts(&opened).first(), Some(&"line 1"));
-    assert_eq!(recap_ranges(&opened), [0..4, 4..8]);
-    assert_eq!((opened.raw, opened.raw_ordinal), (8, 9));
+    assert_eq!(texts(&opened).first(), Some(&"line 9"));
+    assert_eq!(summarized(&opened), ["episode 1", "episode 2"]);
+    assert_eq!(opened.first_ordinal, 9);
 
     // The same history always gives the same view.
     assert_eq!(ctx.open(g, &addressed(13)).await.unwrap(), {
@@ -1267,23 +1266,38 @@ async fn the_raw_part_grows_until_the_next_batch_and_starts_no_earlier_than_a_cu
     // Lines since the batch only add to the raw part; the view before it stays the same.
     let ctx = windowed(20, &story, 2).await;
     let opened = ctx.open(g, &addressed(20)).await.unwrap();
-    assert_eq!(recap_ranges(&opened), [0..4, 4..6]);
-    assert_eq!((opened.raw, opened.raw_ordinal), (6, 11));
-    assert_eq!(opened.window.len(), 16);
+    assert_eq!(summarized(&opened), ["episode 2", "episode 3"]);
+    assert_eq!((opened.first_ordinal, opened.window.len()), (11, 10));
 
     // A too-long request moved the raw part's start into the episode of lines 11-12: the
     // summaries stay, and the lines before the cut that no summary holds are left out.
     ctx.cut(g, 12).await.unwrap();
     let opened = ctx.open(g, &addressed(20)).await.unwrap();
-    assert_eq!(recap_ranges(&opened), [0..4, 4..6]);
-    assert_eq!((opened.raw, opened.raw_ordinal), (6, 12));
-    assert_eq!(texts(&opened)[5..7], ["line 10", "line 12"]);
+    assert_eq!(summarized(&opened), ["episode 2", "episode 3"]);
+    assert_eq!((opened.first_ordinal, texts(&opened)[0]), (12, "line 12"));
     // Past what the batch summarized, likewise; and a cut only moves forward.
     ctx.cut(g, 15).await.unwrap();
     ctx.cut(g, 13).await.unwrap();
     let opened = ctx.open(g, &addressed(20)).await.unwrap();
-    assert_eq!((opened.raw, opened.raw_ordinal), (6, 15));
-    assert_eq!(texts(&opened)[5..7], ["line 10", "line 15"]);
+    assert_eq!((opened.first_ordinal, texts(&opened)[0]), (15, "line 15"));
+
+    // Every line was too much: none is shown, and the run still starts after the newest one.
+    let newest = opened.cursor;
+    ctx.cut(g, 21).await.unwrap();
+    let opened = ctx.open(g, &Trigger::Spontaneous).await.unwrap();
+    assert!(opened.window.is_empty());
+    assert_eq!(summarized(&opened), ["episode 2", "episode 3"]);
+    assert_eq!((opened.first_ordinal, opened.cursor), (21, newest));
+}
+
+#[tokio::test]
+async fn a_member_a_summary_names_can_be_addressed() {
+    let g = GroupId::new(900).unwrap();
+    // Member 7 wrote nothing the run is shown.
+    let ctx = windowed(13, &[(1, 4, "lunch with member:7"), (5, 12, "now")], 2).await;
+    let opened = ctx.open(g, &addressed(13)).await.unwrap();
+    assert_eq!(summarized(&opened), ["episode 1"]);
+    assert!(opened.members.iter().any(|(n, _)| n.get() == 7));
 }
 
 #[tokio::test]
@@ -1294,14 +1308,10 @@ async fn lines_no_summary_holds_are_not_shown_before_the_raw_part() {
     let opened = ctx.open(g, &addressed(13)).await.unwrap();
     assert_eq!(
         texts(&opened),
-        [
-            "line 1", "line 2", "line 3", "line 4", "line 9", "line 10", "line 11", "line 12",
-            "line 13"
-        ]
+        ["line 9", "line 10", "line 11", "line 12", "line 13"]
     );
-    assert_eq!(recap_ranges(&opened).len(), 1);
-    assert_eq!(opened.recaps[0].lines, 0..4);
-    assert_eq!((opened.raw, opened.raw_ordinal), (4, 9));
+    assert_eq!(summarized(&opened), ["episode 1"]);
+    assert_eq!(opened.first_ordinal, 9);
 
     // Before the first batch everything is raw.
     let opened = windowed(5, &[], 2)
@@ -1309,11 +1319,8 @@ async fn lines_no_summary_holds_are_not_shown_before_the_raw_part() {
         .open(g, &addressed(5))
         .await
         .unwrap();
-    assert!(opened.recaps.is_empty());
-    assert_eq!(
-        (opened.window.len(), opened.raw, opened.raw_ordinal),
-        (5, 0, 1)
-    );
+    assert!(opened.summaries.is_empty());
+    assert_eq!((opened.window.len(), opened.first_ordinal), (5, 1));
 }
 
 /// Display names as a platform would report them; accounts not listed have none.
@@ -1513,9 +1520,9 @@ async fn memory_written_from_chat_keeps_the_chats_standing_when_it_comes_back() 
         "nothing learned from chat is a system instruction"
     );
     assert!(
-        opened.recaps[0].text.ends_with(escaped),
+        opened.summaries[0].ends_with(escaped),
         "{}",
-        opened.recaps[0].text
+        opened.summaries[0]
     );
 }
 

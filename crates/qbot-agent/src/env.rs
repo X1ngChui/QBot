@@ -127,42 +127,30 @@ pub enum Trigger {
 pub struct OpenedContext {
     /// Stable instructions: identical across runs of a group so the provider cache can hit.
     pub instructions: Vec<Instruction>,
-    /// The chat window at trigger time.
+    /// Summaries of the episodes before the window, oldest first.
+    pub summaries: Vec<String>,
+    /// The chat at trigger time. When the provider finds a request too long, the run leaves out
+    /// lines at its start.
     pub window: Vec<ChatLine>,
+    /// The archive ordinal of `window[0]`, so a run can say where the chat now starts.
+    pub first_ordinal: u64,
     /// Members the context names besides the window's speakers: mentioned in its lines, named in
-    /// a task's intent, or listed on the roster. Tools may address them like the speakers.
+    /// a summary or a task's intent, or listed on the roster. Tools may address them like the speakers.
     pub members: Vec<(MemberNo, AccountId)>,
     /// Lower-trust note about the trigger (for example a task intent), appended after the window.
     pub trigger_note: Option<Instruction>,
     pub cursor: ArchiveCursor,
-    /// Episode summaries standing in for contiguous ranges of window lines. Ranges are disjoint,
-    /// ascending and lie before `raw`.
-    pub recaps: Vec<Recap>,
-    /// Where the raw part of the window begins: the lines from it on are shown as they are,
-    /// never summarized. When the provider finds a request too long, the run leaves out lines at
-    /// the start of the raw part.
-    pub raw: usize,
-    /// The archive ordinal of `window[raw]`, so a run can say where the raw part now starts.
-    pub raw_ordinal: u64,
     /// Told to the model when a response is text without a tool call, which nobody in the group
     /// sees. Followed by one turn that must call a tool. `None` ends the run there instead.
     pub undelivered_note: Option<Instruction>,
-}
-
-/// An episode's summary that replaces window lines `lines` in the model's view. The lines stay
-/// in the transcript; only the view changes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Recap {
-    pub lines: std::ops::Range<usize>,
-    pub text: String,
 }
 
 #[async_trait]
 pub trait ContextSource: Send + Sync {
     async fn open(&self, group: GroupId, trigger: &Trigger) -> Result<OpenedContext, EnvError>;
 
-    /// A run found the group's raw part too long for the provider and left out its lines
-    /// before the archive ordinal `from`: later runs start the raw part there too, until the
+    /// A run found the group's window too long for the provider and left out its lines
+    /// before the archive ordinal `from`: later runs start the window there too, until the
     /// group's next batch. A source that keeps no such state ignores it.
     async fn cut(&self, _group: GroupId, _from: u64) -> Result<(), EnvError> {
         Ok(())

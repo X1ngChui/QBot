@@ -591,6 +591,17 @@ async fn lines_become_episodes_which_recall_finds_and_read_episode_opens() {
         !body.contains("deploy pipeline"),
         "an episode's lines are only its own range"
     );
+    // What it showed can then be quoted, and its authors mentioned.
+    let ids: Vec<i64> = body
+        .split("[msg:")
+        .skip(1)
+        .map(|rest| rest.split(']').next().unwrap().parse().unwrap())
+        .collect();
+    assert_eq!(ids.len(), 20);
+    assert!(
+        ids.iter()
+            .all(|id| state.was_shown(MessageId::new(*id).unwrap()))
+    );
 
     let missing = set
         .get("read_episode")

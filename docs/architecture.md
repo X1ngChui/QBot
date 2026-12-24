@@ -239,9 +239,9 @@ enum Outcome { Ok, Error(ErrorKind), Refused(RefusalReason), Skipped, Interrupte
 - Blocking never removes context: a blocked member's lines are shown as anyone's, the block is
   enforced at admission, and the instructions list who is blocked.
 - Projection is pure: the visible view of the transcript, lowered by the provider adapter. A
-  `Summary` stands in for a range of chat items (an episode before the raw part), and a `Trim`
-  leaves out the older lines of the raw part when the provider refuses a request as too long;
-  the originals stay in the transcript. An earlier turn's view never changes, so the provider's
+  `Summary` is the text of an episode before the chat window, and a `Trim` leaves out the older
+  lines of that window when the provider refuses a request as too long; the lines stay in the
+  transcript. An earlier turn's view never changes, so the provider's
   prefix cache keeps hitting.
 - Runs are stored as `run` and `run_item` rows as they grow. Startup closes runs left open by a
   crashed process: pending calls get `Interrupted`, the run ends `interrupted`.
@@ -406,9 +406,7 @@ enum Outcome { Ok, Error(ErrorKind), Refused(RefusalReason), Skipped, Interrupte
   was sent under, and the roster in the cached prefix shows each listed person by it. Only a
   member of the visible chat or the run's conversation whom the roster does not name (someone
   mentioned who never wrote, a line from before names were kept) is asked of the platform
-  (`with_directory`) and named in the trigger note. Before, every speaker of the loaded window
-  was asked of the platform on every run and listed in the uncached note, the people behind
-  summarized lines included. A member who renamed and has not written since is shown under the
+  (`with_directory`) and named in the trigger note. A member who renamed and has not written since is shown under the
   earlier name until their next line.
 - **Roster** (`PgArchive::people`, one read model; memory.md section 7): who is who, one entry
   per listed person (spoke within `memory.roster_days`, linked, blocked, or with a name entered
@@ -424,7 +422,8 @@ enum Outcome { Ok, Error(ErrorKind), Refused(RefusalReason), Skipped, Interrupte
 - **History window.** Anchored at the group's last batch: the raw part starts
   `history.carry_lines` (90) lines before the last line the batch summarized, at the start of the
   episode holding that line, and runs to the newest line; the `history.summaries` (8) newest
-  episodes before it are shown as their summaries; lines before the raw part that no shown
+  episodes before it are shown as their summaries, as text only: a message behind one can be
+  quoted, and its pictures opened, once `read_episode` or `search_history` has shown it; lines before the raw part that no shown
   summary holds (a stretch the batch gave up on) are left out, and nothing older is shown. That is
   reached through `search_history` and `recall_episodes`. Between batches the window only grows,
   so every run of the day reuses the cached prefix. There is no size cap: when the provider

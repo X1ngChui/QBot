@@ -32,33 +32,8 @@ pub fn project(transcript: &Transcript) -> Result<View, ProjectError> {
             pending: transcript.pending().len(),
         });
     }
-    let items = transcript.items();
-    let summaries = transcript.summaries();
-
-    let mut hidden = vec![false; items.len()];
-    for (_, summary) in summaries {
-        for flag in &mut hidden[summary.from.index()..summary.to.index()] {
-            *flag = true;
-        }
-    }
-    // A summary is active unless a later one covers it entirely.
-    let active: Vec<_> = summaries
-        .iter()
-        .filter(|(seq, s)| {
-            !summaries
-                .iter()
-                .any(|(later, outer)| later > seq && outer.from <= s.from && s.to <= outer.to)
-        })
-        .collect();
-
     let mut out = Vec::new();
-    for (index, item) in items.iter().enumerate() {
-        if let Some((_, summary)) = active.iter().find(|(_, s)| s.from.index() == index) {
-            out.push(ViewItem::Summary(summary.text.clone()));
-        }
-        if hidden[index] {
-            continue;
-        }
+    for (index, item) in transcript.items().iter().enumerate() {
         match item {
             Item::Instruction(instruction) => out.push(ViewItem::Instruction(instruction.clone())),
             Item::Chat(batch) => match transcript.trimmed(index) {
@@ -79,7 +54,8 @@ pub fn project(transcript: &Transcript) -> Result<View, ProjectError> {
                     ));
                 }
             }
-            Item::ToolResult(_) | Item::Meta(_) | Item::Summary(_) | Item::Trim(_) => {}
+            Item::Summary(summary) => out.push(ViewItem::Summary(summary.text.clone())),
+            Item::ToolResult(_) | Item::Meta(_) | Item::Trim(_) => {}
         }
     }
     Ok(View { items: out })
@@ -88,8 +64,7 @@ pub fn project(transcript: &Transcript) -> Result<View, ProjectError> {
 fn result_for<'a>(transcript: &'a Transcript, id: &CallId) -> &'a ToolResult {
     // A quiescent transcript has a result for every call, so this lookup always succeeds.
     transcript
-        .call_state(id)
-        .and_then(|(_, result_seq)| result_seq)
+        .result_seq(id)
         .and_then(|seq| match &transcript.items()[seq.index()] {
             Item::ToolResult(result) => Some(result),
             _ => None,

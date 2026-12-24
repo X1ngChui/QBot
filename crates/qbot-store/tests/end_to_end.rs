@@ -116,7 +116,9 @@ impl ContextSource for PgContext {
                 InstructionRole::System,
                 "You are a group member.",
             )],
+            summaries: Vec::new(),
             window,
+            first_ordinal: 1,
             members: Vec::new(),
             trigger_note: match trigger {
                 Trigger::Wake { intent, .. } => Some(instruction(
@@ -126,9 +128,6 @@ impl ContextSource for PgContext {
                 Trigger::Addressed { .. } | Trigger::Spontaneous => None,
             },
             cursor,
-            recaps: Vec::new(),
-            raw: 0,
-            raw_ordinal: 1,
             undelivered_note: None,
         })
     }

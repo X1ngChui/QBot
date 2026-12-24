@@ -14,7 +14,6 @@ pub mod conformance;
 pub mod decide;
 pub mod episode;
 pub mod findings;
-pub mod history;
 pub mod identity;
 pub mod identity_conformance;
 pub mod identity_store;
@@ -32,7 +31,6 @@ pub use batch::{
     Answer, BatchError, BatchReader, MAX_ATTEMPTS, METHOD, Planned, Stretch, check_episodes,
 };
 pub use episode::{Episode, EpisodeId, Evidence, Hit, NewEpisode};
-pub use history::{HistoryPart, compose};
 pub use identity::{
     IdentityError, IdentityPolicy, Invitation, InvitationState, LinkError, LinkOutcome,
 };

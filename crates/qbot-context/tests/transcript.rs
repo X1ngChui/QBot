@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use qbot_context::*;
-use qbot_core::{AccountId, CallId, ItemSeq, MemberNo, MessageId, UnixMillis};
+use qbot_core::{AccountId, CallId, MemberNo, MessageId, UnixMillis};
 use serde_json::json;
 
 fn cid(s: &str) -> CallId {
@@ -169,72 +169,33 @@ fn projection_orders_results_by_call_order_and_requires_quiescence() {
 }
 
 #[test]
-fn summary_replaces_a_closed_range_and_originals_remain() {
+fn a_summary_is_shown_where_it_stands() {
     let mut t = Transcript::new();
-    t.append(instruction()).unwrap(); // 0
-    t.append(turn(&["a"])).unwrap(); // 1
-    t.append(result("a", "x")).unwrap(); // 2
-    t.append(turn(&["b"])).unwrap(); // 3
-    t.append(result("b", "y")).unwrap(); // 4
-    let summary = |from, to| {
-        Item::Summary(Summary {
-            from: ItemSeq::new(from),
-            to: ItemSeq::new(to),
-            text: "s".into(),
-        })
-    };
-
-    assert_eq!(
-        t.append(summary(0, 3)),
-        Err(AppendError::SummaryCoversInstruction)
-    );
-    assert_eq!(
-        t.append(summary(1, 2)),
-        Err(AppendError::SummarySplitsCall(cid("a")))
-    );
-    assert_eq!(
-        t.append(summary(2, 3)),
-        Err(AppendError::SummarySplitsCall(cid("a")))
-    );
+    t.append(instruction()).unwrap();
+    t.append(Item::Summary(Summary { text: "s".into() }))
+        .unwrap();
+    t.append(turn(&["a"])).unwrap();
     assert!(matches!(
-        t.append(summary(1, 99)),
-        Err(AppendError::BadSummaryRange { .. })
+        t.append(Item::Summary(Summary { text: "s".into() })),
+        Err(AppendError::ItemsWhilePending { .. })
     ));
-    t.append(summary(1, 3)).unwrap();
-    assert_eq!(
-        t.append(summary(1, 3)),
-        Err(AppendError::SummaryAlreadyCovered)
-    );
-    assert_eq!(
-        t.append(summary(2, 5)),
-        Err(AppendError::SummarySplitsCall(cid("a")))
-    );
-
+    t.append(result("a", "x")).unwrap();
     let view = project(&t).unwrap();
-    assert!(matches!(view.items[0], ViewItem::Instruction(_)));
-    assert!(matches!(&view.items[1], ViewItem::Summary(s) if s == "s"));
-    assert_eq!(view.items.len(), 4); // instruction, summary, call b, result b
-    assert_eq!(t.items().len(), 6); // originals plus the summary item remain stored
+    assert_eq!(view.items.len(), 4); // instruction, summary, call a, result a
+    assert_eq!(view.items[1], ViewItem::Summary("s".into()));
 }
 
 #[test]
-fn a_wider_summary_supersedes_a_narrower_one() {
-    let mut t = Transcript::new();
-    for id in ["a", "b"] {
-        t.append(turn(&[id])).unwrap();
-        t.append(result(id, "r")).unwrap();
-    }
-    let s = |from, to, text: &str| {
-        Item::Summary(Summary {
-            from: ItemSeq::new(from),
-            to: ItemSeq::new(to),
-            text: text.into(),
-        })
-    };
-    t.append(s(0, 2, "narrow")).unwrap();
-    t.append(s(0, 4, "wide")).unwrap();
-    let view = project(&t).unwrap();
-    assert_eq!(view.items, vec![ViewItem::Summary("wide".into())]);
+fn a_summary_stored_with_the_range_it_replaced_still_loads() {
+    let stored = serde_json::json!([
+        {"kind": "chat", "data": {"lines": []}},
+        {"kind": "summary", "data": {"from": 0, "to": 1, "text": "s"}},
+    ]);
+    let loaded: Transcript = serde_json::from_value(stored).unwrap();
+    assert_eq!(
+        loaded.items()[1],
+        Item::Summary(Summary { text: "s".into() })
+    );
 }
 
 #[test]

@@ -654,22 +654,18 @@ fn too_long(limit: Option<u64>, requested: Option<u64>) -> Step {
     Step::Fail(LlmError::ContextTooLong { limit, requested })
 }
 
-/// Two summarized lines, then a raw part of four lines of equal size; the last one addresses the
-/// bot.
-fn summarized_and_raw(h: &Harness) {
-    for text in ["old one", "old two", "line 1", "line 2", "line 3", "line 4"] {
+/// A summary, then four lines of equal size; the last one addresses the bot.
+fn summary_and_lines(h: &Harness) {
+    for text in ["line 1", "line 2", "line 3", "line 4"] {
         h.world.say(1, 1, text);
     }
-    h.world.set_recaps(vec![qbot_agent::Recap {
-        lines: 0..2,
-        text: "they planned a picnic".into(),
-    }]);
+    h.world.set_summaries(&["they planned a picnic"]);
 }
 
 #[tokio::test]
-async fn a_too_long_request_leaves_out_the_older_half_of_the_raw_part_and_later_runs_start_there() {
+async fn a_too_long_request_leaves_out_the_older_half_of_the_window_and_later_runs_start_there() {
     let h = harness(vec![too_long(None, None), reply_ok(say("hi"))]);
-    summarized_and_raw(&h);
+    summary_and_lines(&h);
     let report = run_once(&h, addressed(1, 106)).await;
     assert_eq!(report.end, RunEnd::Delivered);
 
@@ -688,16 +684,15 @@ async fn a_too_long_request_leaves_out_the_older_half_of_the_raw_part_and_later_
     assert!(second.contains("line 3") && second.contains("line 4"));
     assert!(second.contains("2 earlier lines left out"), "{second}");
 
-    // The originals stay in the transcript; the run reports where the raw part now starts, for
-    // later runs (the supervisor records it): the window's lines are ordinals 1 to 6, the raw
-    // part began at 3 and now begins at 5.
+    // The originals stay in the transcript; the run reports where the window now starts, for
+    // later runs (the supervisor records it): its lines are ordinals 1 to 4.
     let items = report.transcript.items();
     assert!(
         items
             .iter()
             .any(|i| matches!(i, Item::Trim(t) if t.lines == 2))
     );
-    assert_eq!(report.cut, Some(5));
+    assert_eq!(report.cut, Some(3));
 }
 
 #[tokio::test]
@@ -705,7 +700,7 @@ async fn a_stated_limit_and_size_cut_to_half_the_room_at_once() {
     // Four raw lines of about 15 tokens each: 60 shown. The request is 20 over a 1000-token
     // limit, so 40 fit beside the rest, and half of that (one line) is kept.
     let h = harness(vec![too_long(Some(1000), Some(1020)), reply_ok(say("hi"))]);
-    summarized_and_raw(&h);
+    summary_and_lines(&h);
     let report = run_once(&h, addressed(1, 106)).await;
     assert_eq!(report.end, RunEnd::Delivered);
     let second = format!("{:?}", h.fake.recorded()[1].conversation);
@@ -713,11 +708,11 @@ async fn a_stated_limit_and_size_cut_to_half_the_room_at_once() {
         !second.contains("line 3") && second.contains("line 4"),
         "{second}"
     );
-    assert_eq!(report.cut, Some(6));
+    assert_eq!(report.cut, Some(4));
 }
 
 #[tokio::test]
-async fn cutting_halves_again_until_the_raw_part_is_gone_and_then_the_run_ends() {
+async fn cutting_halves_again_until_the_window_is_gone_and_then_the_run_ends() {
     let h = harness(vec![
         too_long(None, None),
         too_long(None, None),
@@ -725,7 +720,7 @@ async fn cutting_halves_again_until_the_raw_part_is_gone_and_then_the_run_ends()
         too_long(None, None),
         reply_ok(say("never")),
     ]);
-    summarized_and_raw(&h);
+    summary_and_lines(&h);
     let report = run_once(&h, addressed(1, 106)).await;
     assert_eq!(report.end, RunEnd::ModelError);
     assert!(matches!(
@@ -735,12 +730,10 @@ async fn cutting_halves_again_until_the_raw_part_is_gone_and_then_the_run_ends()
     // Four lines: two left out, then one more, then the last; the fourth rejection has nothing
     // left to cut.
     assert_eq!(h.fake.recorded().len(), 4);
-    assert_eq!(report.cut, Some(7), "every raw line left out");
+    assert_eq!(report.cut, Some(5), "every line left out");
 
-    // Without a raw part there is nothing to cut at all.
+    // Without a line there is nothing to cut at all.
     let h = harness(vec![too_long(None, None)]);
-    h.world.say(1, 1, "hello bot");
-    h.world.set_raw(1);
     let report = run_once(&h, addressed(1, 101)).await;
     assert_eq!(report.end, RunEnd::ModelError);
     assert_eq!(h.fake.recorded().len(), 1);
@@ -748,39 +741,24 @@ async fn cutting_halves_again_until_the_raw_part_is_gone_and_then_the_run_ends()
 }
 
 #[tokio::test]
-async fn older_batches_are_shown_as_their_summaries_from_the_first_request() {
+async fn summaries_come_before_the_chat_from_the_first_request() {
     let h = harness(vec![reply_ok(say("hi"))]);
-    for text in ["old one", "old two", "recent", "hello bot"] {
+    for text in ["recent", "hello bot"] {
         h.world.say(1, 1, text);
     }
-    h.world.set_recaps(vec![qbot_agent::Recap {
-        lines: 0..2,
-        text: "they argued about lunch".into(),
-    }]);
-    let report = run_once(&h, addressed(1, 103)).await;
+    h.world
+        .set_summaries(&["they met at noon", "they argued about lunch"]);
+    let report = run_once(&h, addressed(1, 102)).await;
     assert_eq!(report.end, RunEnd::Delivered);
 
     let recorded = h.fake.recorded();
     assert_eq!(recorded.len(), 1, "no error was needed to apply the policy");
     let seen = format!("{:?}", recorded[0].conversation);
-    assert!(seen.contains("argued about lunch"), "{seen}");
-    assert!(!seen.contains("old one") && !seen.contains("old two"));
-    assert!(seen.contains("recent") && seen.contains("hello bot"));
-
-    // The summarized lines are still in the transcript, hidden behind the summary.
-    let items = report.transcript.items();
+    let at = |text: &str| seen.find(text).unwrap_or_else(|| panic!("{text}: {seen}"));
     assert!(
-        items
-            .iter()
-            .any(|i| matches!(i, Item::Chat(c) if c.lines().iter().any(|l| l.text == "old one")))
+        at("met at noon") < at("argued about lunch") && at("argued about lunch") < at("recent")
     );
-    assert_eq!(
-        items
-            .iter()
-            .filter(|i| matches!(i, Item::Summary(_)))
-            .count(),
-        1
-    );
+    assert!(at("recent") < at("hello bot"));
 }
 
 #[tokio::test]

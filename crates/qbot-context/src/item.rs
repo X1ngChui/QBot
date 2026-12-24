@@ -207,11 +207,10 @@ pub enum Meta {
     RunEnded(RunEnd),
 }
 
-/// Replaces the items `from..to` in the model's view. The originals stay in the transcript.
+/// The summary of an episode before the chat the run is shown. Runs stored earlier also name the
+/// items the summary replaced; that is ignored.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Summary {
-    pub from: ItemSeq,
-    pub to: ItemSeq,
     pub text: String,
 }
 

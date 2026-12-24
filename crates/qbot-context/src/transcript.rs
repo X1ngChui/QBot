@@ -4,22 +4,16 @@ use qbot_core::{CallId, ItemSeq};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::error::{AppendError, LoadError};
-use crate::item::{Item, Meta, Outcome, Summary, ToolResult, Trim};
-
-#[derive(Debug, Clone, Copy)]
-struct CallState {
-    call_seq: ItemSeq,
-    result_seq: Option<ItemSeq>,
-}
+use crate::item::{Item, Meta, Outcome, ToolResult, Trim};
 
 /// Append-only log of one run. [`Transcript::append`] is the only mutation path and enforces
 /// every invariant, so a transcript that exists is always well-formed.
 #[derive(Debug, Clone, Default)]
 pub struct Transcript {
     items: Vec<Item>,
-    calls: HashMap<CallId, CallState>,
+    /// Every call issued, with the item that is its result once there is one.
+    calls: HashMap<CallId, Option<ItemSeq>>,
     pending: Vec<CallId>,
-    summaries: Vec<(ItemSeq, Summary)>,
     /// Lines left out at the start of chat items, by item index.
     trims: HashMap<usize, u32>,
 }
@@ -84,33 +78,22 @@ impl Transcript {
                     issued.push(call.id.clone());
                 }
                 for id in issued {
-                    self.calls.insert(
-                        id.clone(),
-                        CallState {
-                            call_seq: seq,
-                            result_seq: None,
-                        },
-                    );
+                    self.calls.insert(id.clone(), None);
                     self.pending.push(id);
                 }
             }
             Item::ToolResult(result) => {
-                let state = self
+                let resolved = self
                     .calls
                     .get_mut(&result.call_id)
                     .ok_or_else(|| AppendError::UnknownCall(result.call_id.clone()))?;
-                if state.result_seq.is_some() {
+                if resolved.is_some() {
                     return Err(AppendError::AlreadyResolved(result.call_id.clone()));
                 }
-                state.result_seq = Some(seq);
+                *resolved = Some(seq);
                 self.pending.retain(|id| id != &result.call_id);
             }
-            Item::Instruction(_) | Item::Chat(_) => self.require_quiescent()?,
-            Item::Summary(summary) => {
-                self.require_quiescent()?;
-                self.validate_summary(summary)?;
-                self.summaries.push((seq, summary.clone()));
-            }
+            Item::Instruction(_) | Item::Chat(_) | Item::Summary(_) => self.require_quiescent()?,
             Item::Trim(trim) => {
                 self.require_quiescent()?;
                 self.validate_trim(trim)?;
@@ -154,58 +137,6 @@ impl Transcript {
         }
     }
 
-    fn validate_summary(&self, summary: &Summary) -> Result<(), AppendError> {
-        let (from, to) = (summary.from.index(), summary.to.index());
-        if from >= to || to > self.items.len() {
-            return Err(AppendError::BadSummaryRange {
-                from: summary.from.get(),
-                to: summary.to.get(),
-            });
-        }
-        let inside = |seq: ItemSeq| (from..to).contains(&seq.index());
-        for item in &self.items[from..to] {
-            match item {
-                Item::Instruction(_) => return Err(AppendError::SummaryCoversInstruction),
-                Item::Assistant(turn) => {
-                    for call in turn.calls() {
-                        let resolved_inside = self
-                            .calls
-                            .get(&call.id)
-                            .and_then(|state| state.result_seq)
-                            .is_some_and(inside);
-                        if !resolved_inside {
-                            return Err(AppendError::SummarySplitsCall(call.id.clone()));
-                        }
-                    }
-                }
-                Item::ToolResult(result) => {
-                    let issued_inside = self
-                        .calls
-                        .get(&result.call_id)
-                        .is_some_and(|s| inside(s.call_seq));
-                    if !issued_inside {
-                        return Err(AppendError::SummarySplitsCall(result.call_id.clone()));
-                    }
-                }
-                _ => {}
-            }
-        }
-        for (_, existing) in &self.summaries {
-            let (ef, et) = (existing.from.index(), existing.to.index());
-            let disjoint = to <= ef || et <= from;
-            if disjoint {
-                continue;
-            }
-            if ef <= from && to <= et {
-                return Err(AppendError::SummaryAlreadyCovered);
-            }
-            if !(from <= ef && et <= to) {
-                return Err(AppendError::SummaryOverlap);
-            }
-        }
-        Ok(())
-    }
-
     fn validate_trim(&self, trim: &Trim) -> Result<(), AppendError> {
         let Some(Item::Chat(batch)) = self.items.get(trim.item.index()) else {
             return Err(AppendError::BadTrim);
@@ -222,14 +153,9 @@ impl Transcript {
         self.trims.get(&index).copied().unwrap_or(0)
     }
 
-    pub(crate) fn call_state(&self, id: &CallId) -> Option<(ItemSeq, Option<ItemSeq>)> {
-        self.calls
-            .get(id)
-            .map(|state| (state.call_seq, state.result_seq))
-    }
-
-    pub(crate) fn summaries(&self) -> &[(ItemSeq, Summary)] {
-        &self.summaries
+    /// The item holding the result of call `id`.
+    pub(crate) fn result_seq(&self, id: &CallId) -> Option<ItemSeq> {
+        self.calls.get(id).copied().flatten()
     }
 }
 

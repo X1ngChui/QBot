@@ -4,9 +4,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use qbot_agent::{
-    ArchiveCursor, ContextSource, Directory, EnvError, OpenedContext, Recap, Trigger,
-};
+use qbot_agent::{ArchiveCursor, ContextSource, Directory, EnvError, OpenedContext, Trigger};
 use qbot_context::{ChatLine, Instruction, InstructionRole, Speaker};
 use qbot_core::marker::{RECALLED, escape_markers, numbers_after, one_line};
 use qbot_core::{AccountId, Clock, GroupId, HistoryWindow, MemberNo, UnixMillis};
@@ -14,8 +12,7 @@ use qbot_memory::decide::date;
 use qbot_memory::memories::{About, Kind, Memory, MemoryState, MemoryStore, Said};
 use qbot_memory::worth::Activity;
 use qbot_memory::{
-    Background, EpisodeStore, HistoryPart, MemoryError, SliceBackground, SliceMember, WindowState,
-    compose,
+    Background, EpisodeStore, MemoryError, SliceBackground, SliceMember, WindowState,
 };
 use qbot_store::{GroupPeople, PgArchive, RosterSettings};
 use qbot_tools::{MemberRecord, MemberRecords};
@@ -125,14 +122,13 @@ struct Records {
     view: MemoryView,
 }
 
-/// A run's chat: every line it loads, the episode recaps over some of them, and where the raw
-/// part begins (an index into the lines, and its archive ordinal).
+/// What a run is shown of the chat: the summaries of the episodes before the raw part, and the
+/// raw part, whose first line has archive ordinal `first`.
 struct History {
-    lines: Vec<(u64, ChatLine)>,
+    summaries: Vec<String>,
+    lines: Vec<ChatLine>,
+    first: u64,
     cursor: ArchiveCursor,
-    recaps: Vec<Recap>,
-    raw: usize,
-    raw_ordinal: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -240,20 +236,12 @@ impl PromptContext {
     /// the newest episodes before the raw part, and the raw part, which starts with the lines
     /// carried from before the group's last batch (from the start of the episode holding the first
     /// of them), or where a too-long request moved it since, and runs to the newest line. Nothing
-    /// in it moves until the next batch. The summarized lines are still loaded, so the transcript
-    /// holds the originals; the model sees the summary.
+    /// in it moves until the next batch. Lines before the raw part that no summary holds (a
+    /// stretch the batch gave up on, lines a too-long request cut) are not shown; search_history
+    /// still finds them.
     async fn history(&self, group: GroupId, cut: u64) -> Result<History, EnvError> {
         let env = |e: qbot_memory::MemoryError| EnvError(e.to_string());
         let last = self.history.last_ordinal(group).await?;
-        if last == 0 {
-            return Ok(History {
-                lines: Vec::new(),
-                cursor: ArchiveCursor(0),
-                recaps: Vec::new(),
-                raw: 0,
-                raw_ordinal: 1,
-            });
-        }
         let (raw_from, summarized) = match &self.episodes {
             None => (1, Vec::new()),
             Some(store) => {
@@ -279,61 +267,33 @@ impl PromptContext {
                 (start.max(cut).min(last + 1), summarized)
             }
         };
-        let load_from = summarized
-            .first()
-            .map_or(raw_from, |e| e.episode.first_ordinal.min(raw_from));
-        let (loaded, cursor) = self.history.lines_from(group, load_from).await?;
-        // Before the raw part only what a summary stands for is shown: lines no summarized
-        // episode holds (a stretch the batch gave up on, lines a too-long request cut) are left
-        // out, and search_history still finds them.
-        let lines: Vec<(u64, ChatLine)> = loaded
-            .into_iter()
-            .filter(|(ordinal, _)| {
-                *ordinal >= raw_from
-                    || summarized.iter().any(|e| {
-                        (e.episode.first_ordinal..=e.episode.last_ordinal).contains(ordinal)
-                    })
+        // At least the newest line is read, for the cursor after it, even when a too-long request
+        // left out every line there was.
+        let (loaded, cursor) = self.history.lines_from(group, raw_from.min(last)).await?;
+        let summaries = summarized
+            .iter()
+            .map(|episode| {
+                let e = &episode.episode;
+                say(Text::PromptRecap {
+                    // So the model can read the episode's messages without guessing its id.
+                    id: episode.id.get().to_string(),
+                    start: clock_label(&self.zone, e.started),
+                    end: clock_label(&self.zone, e.ended),
+                    // Written from chat, and shown among the chat lines.
+                    title: escape_markers(e.title.trim()),
+                    summary: escape_markers(e.summary.trim()),
+                })
             })
             .collect();
-        let raw = lines
-            .iter()
-            .position(|(ordinal, _)| *ordinal >= raw_from)
-            .unwrap_or(lines.len());
-        let raw_ordinal = lines.get(raw).map_or(raw_from, |(ordinal, _)| *ordinal);
-        let mut recaps = Vec::new();
-        let mut at = 0;
-        for part in compose(&lines, &summarized, lines.len() - raw) {
-            match part {
-                HistoryPart::Lines(shown) => at += shown.len(),
-                HistoryPart::Recap(episode) => {
-                    let e = &episode.episode;
-                    let count = lines[at..]
-                        .iter()
-                        .take_while(|(o, _)| *o <= e.last_ordinal)
-                        .count();
-                    let text = say(Text::PromptRecap {
-                        // So the model can read the episode's messages without guessing its id.
-                        id: episode.id.get().to_string(),
-                        start: clock_label(&self.zone, e.started),
-                        end: clock_label(&self.zone, e.ended),
-                        // Written from chat, and shown among the chat lines.
-                        title: escape_markers(e.title.trim()),
-                        summary: escape_markers(e.summary.trim()),
-                    });
-                    recaps.push(Recap {
-                        lines: at..at + count,
-                        text,
-                    });
-                    at += count;
-                }
-            }
-        }
         Ok(History {
-            lines,
+            summaries,
+            lines: loaded
+                .into_iter()
+                .filter(|(ordinal, _)| *ordinal >= raw_from)
+                .map(|(_, line)| line)
+                .collect(),
+            first: raw_from,
             cursor,
-            recaps,
-            raw,
-            raw_ordinal,
         })
     }
 
@@ -603,10 +563,11 @@ impl PromptContext {
 
     /// Members the run's context names besides its speakers, so tools can address them: the
     /// people of the run's conversation, everyone the visible chat mentions (`[at:N]`, wherever
-    /// in the window) and everyone the roster lists.
+    /// in the window), everyone a summary names (`member:N`) and everyone the roster lists.
     async fn named_members(
         &self,
         group: GroupId,
+        summaries: &[String],
         window: &[ChatLine],
         here: &BTreeMap<MemberNo, AccountId>,
         people: &GroupPeople,
@@ -620,6 +581,11 @@ impl PromptContext {
         let mut mentioned: BTreeSet<MemberNo> = window
             .iter()
             .flat_map(|line| member_numbers(&line.text, "[at:"))
+            .chain(
+                summaries
+                    .iter()
+                    .flat_map(|text| member_numbers(text, "member:")),
+            )
             .collect();
         mentioned.retain(|n| !known.contains_key(n));
         if !mentioned.is_empty() {
@@ -742,13 +708,11 @@ impl ContextSource for PromptContext {
     async fn open(&self, group: GroupId, trigger: &Trigger) -> Result<OpenedContext, EnvError> {
         let state = self.window(group).await?;
         let History {
-            lines,
+            summaries,
+            lines: window,
+            first,
             cursor,
-            recaps,
-            raw,
-            raw_ordinal,
         } = self.history(group, state.map_or(0, |w| w.cut)).await?;
-        let window: Vec<ChatLine> = lines.into_iter().map(|(_, line)| line).collect();
         let env = |e: PromptError| EnvError(e.to_string());
         // Who is who and what the group knows, as of its last batch: they change only when a
         // batch or a member's command does, so they stay in the cached prefix in between.
@@ -765,23 +729,18 @@ impl ContextSource for PromptContext {
         instructions.extend(self.people_instruction(&people)?);
         instructions.extend(self.knowledge_instruction(group, &activity, as_of).await?);
         let here = self.people_here(group, &window, trigger).await?;
-        let members = self.named_members(group, &window, &here, &people).await?;
+        let members = self
+            .named_members(group, &summaries, &window, &here, &people)
+            .await?;
         // Everyone who speaks in the visible chat and everyone else the conversation involves
         // has a name the model can use. The roster says what its people are shown as, from
         // their own lines; the platform is asked only about those it does not name (someone
         // mentioned who never wrote, a line from before display names were kept).
-        let summarized = |index: usize| recaps.iter().any(|r| r.lines.contains(&index));
         let mut unnamed = here.clone();
-        unnamed.extend(
-            window
-                .iter()
-                .enumerate()
-                .filter(|(index, _)| !summarized(*index))
-                .filter_map(|(_, line)| match line.speaker {
-                    Speaker::Member { account, number } => Some((number, account)),
-                    Speaker::Bot => None,
-                }),
-        );
+        unnamed.extend(window.iter().filter_map(|line| match line.speaker {
+            Speaker::Member { account, number } => Some((number, account)),
+            Speaker::Bot => None,
+        }));
         let listed: BTreeSet<MemberNo> = people
             .people
             .iter()
@@ -800,12 +759,11 @@ impl ContextSource for PromptContext {
             trigger_note: self
                 .trigger_note(trigger, &window, &names, &remembered)
                 .map_err(env)?,
+            summaries,
             window,
+            first_ordinal: first,
             members,
             cursor,
-            recaps,
-            raw,
-            raw_ordinal,
             undelivered_note: Some(undelivered_note),
         })
     }
