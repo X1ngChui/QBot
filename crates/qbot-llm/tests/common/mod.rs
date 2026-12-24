@@ -8,7 +8,7 @@ use qbot_llm::responses::sim::{SimServer, SimStep};
 use qbot_llm::responses::{ResponsesConfig, ResponsesProvider, RetryPolicy};
 use qbot_llm::{
     Content, ConvItem, Conversation, Message, Provider, ReasoningEffort, Request, Response, Role,
-    ToolChoice, ToolOutput, ToolSpec,
+    ToolOutput, ToolSpec,
 };
 use serde_json::json;
 
@@ -44,7 +44,6 @@ pub fn request<'a>(conversation: &'a Conversation, tools: &'a [ToolSpec]) -> Req
     Request {
         conversation,
         tools,
-        tool_choice: ToolChoice::Auto,
         parallel_tool_calls: true,
         reasoning: ReasoningEffort::Low,
         media: None,

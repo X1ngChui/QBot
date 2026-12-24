@@ -1,1 +1,0 @@
-Your last response was text outside a tool call, which nobody in the group can see. If the text was meant for the group, put it in `send_messages` (or `send_typst`, if it is Typst source for a picture) and call `end_turn` in the same response. If it was not, leave it out and call `end_turn` alone, or the tool you still need.

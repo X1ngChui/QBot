@@ -5,10 +5,10 @@ use std::collections::HashMap;
 use qbot_context::{AssistantPart, AssistantTurn};
 use serde_json::{Value, json};
 
-use crate::capability::{ForcedToolChoice, ProviderInfo};
+use crate::capability::ProviderInfo;
 use crate::conversation::{Content, ConvItem, Message, Role, ToolOutput};
 use crate::error::LlmError;
-use crate::request::{ReasoningEffort, Request, ToolChoice};
+use crate::request::{ReasoningEffort, Request};
 
 use super::ResponsesConfig;
 
@@ -38,20 +38,6 @@ pub(crate) fn build_body(
     request: &Request<'_>,
     images: &HashMap<String, String>,
 ) -> Result<Value, LlmError> {
-    if request.tool_choice == ToolChoice::Required {
-        match info.forced_tool_choice {
-            ForcedToolChoice::Always => {}
-            ForcedToolChoice::WithoutReasoning
-                if request.reasoning == crate::ReasoningEffort::Off => {}
-            ForcedToolChoice::WithoutReasoning => {
-                return Err(LlmError::Unsupported(
-                    "forced tool choice with reasoning on",
-                ));
-            }
-            ForcedToolChoice::Never => return Err(LlmError::Unsupported("forced tool choice")),
-        }
-    }
-
     let mut input = Vec::new();
     for item in request.conversation.items() {
         convert_item(info, item, images, &mut input)?;
@@ -83,9 +69,6 @@ pub(crate) fn build_body(
             })
             .collect();
         map.insert("tools".into(), Value::Array(tools));
-        if request.tool_choice == ToolChoice::Required {
-            map.insert("tool_choice".into(), json!("required"));
-        }
     }
     let effort = match request.reasoning {
         ReasoningEffort::Off => "none",

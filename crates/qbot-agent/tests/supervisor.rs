@@ -59,7 +59,7 @@ async fn a_blocked_members_message_never_creates_a_run() {
 
 #[tokio::test]
 async fn mute_is_checked_first_and_wakeups_have_no_block_gate() {
-    let h = harness(vec![reply_ok(FakeReply::new().text("quiet"))]);
+    let h = harness(vec![reply_ok(FakeReply::new().call("end_turn", json!({})))]);
     let sup = supervisor(&h, cfg(8, 4, 60));
     h.world.block(9);
     h.world.set_muted(true);
@@ -93,8 +93,8 @@ async fn capacity_bounds_active_plus_waiting_runs() {
     let h = harness(vec![
         hold(1000),
         hold(1000),
-        reply_ok(FakeReply::new().text("a")),
-        reply_ok(FakeReply::new().text("b")),
+        reply_ok(FakeReply::new().call("end_turn", json!({}))),
+        reply_ok(FakeReply::new().call("end_turn", json!({}))),
     ]);
     let sup = supervisor(&h, cfg(2, 1, 60));
     h.world.say(1, 1, "hello");
@@ -116,7 +116,7 @@ async fn capacity_bounds_active_plus_waiting_runs() {
 #[tokio::test(start_paused = true)]
 async fn concurrency_bounds_runs_calling_the_model_at_once() {
     let slow = |ms: u64| reply_ok(FakeReply::new().call("slow", json!({ "ms": ms })));
-    let done = || reply_ok(FakeReply::new().text("ok"));
+    let done = || reply_ok(FakeReply::new().call("end_turn", json!({})));
     let h = harness(vec![slow(1000), done(), slow(1000), done()]);
     let sup = supervisor(&h, cfg(8, 1, 600));
     h.world.say(1, 1, "hello");
@@ -164,8 +164,8 @@ async fn a_group_has_one_spontaneous_run_at_a_time_and_other_runs_still_start() 
     let h = harness(vec![
         reply_ok(FakeReply::new().call("slow", json!({ "ms": 4000 }))),
         reply_ok(say("an answer")),
-        reply_ok(FakeReply::new().text("quiet")),
-        reply_ok(FakeReply::new().text("quiet again")),
+        reply_ok(FakeReply::new().call("end_turn", json!({}))),
+        reply_ok(FakeReply::new().call("end_turn", json!({}))),
     ]);
     let sup = supervisor(&h, cfg(8, 4, 60));
     h.world.say(1, 1, "chatting");
@@ -205,7 +205,7 @@ async fn a_group_has_one_spontaneous_run_at_a_time_and_other_runs_still_start() 
 async fn queue_wait_counts_against_the_deadline() {
     let h = harness(vec![
         reply_ok(FakeReply::new().call("slow", json!({ "ms": 4000 }))),
-        reply_ok(FakeReply::new().text("first done")),
+        reply_ok(FakeReply::new().call("end_turn", json!({}))),
         reply_ok(FakeReply::new().call("slow", json!({ "ms": 2000 }))),
     ]);
     let sup = supervisor(&h, cfg(8, 1, 5));
@@ -242,7 +242,7 @@ async fn a_run_still_queued_at_its_deadline_never_starts() {
 
 #[tokio::test]
 async fn reservations_hold_capacity_and_release_it_on_drop() {
-    let h = harness(vec![reply_ok(FakeReply::new().text("ok"))]);
+    let h = harness(vec![reply_ok(FakeReply::new().call("end_turn", json!({})))]);
     let sup = supervisor(&h, cfg(1, 1, 60));
     let reservation = sup.reserve().unwrap();
     assert!(sup.reserve().is_none());
@@ -438,7 +438,7 @@ async fn other_members_and_scheduled_runs_do_not_wait_for_a_members_turn() {
     let h = harness(vec![
         reply_ok(FakeReply::new().call("slow", json!({ "ms": 5000 }))),
         reply_ok(say("for the other member")),
-        reply_ok(FakeReply::new().text("task done")),
+        reply_ok(FakeReply::new().call("end_turn", json!({}))),
         reply_ok(say("for the first member")),
     ]);
     let sup = supervisor(&h, cfg(8, 4, 60));
@@ -546,7 +546,7 @@ async fn a_members_runs_take_turns_in_the_order_they_were_admitted() {
 async fn a_folded_message_gets_a_whole_deadline() {
     let h = harness(vec![
         reply_ok(FakeReply::new().call("slow", json!({ "ms": 4500 }))),
-        reply_ok(FakeReply::new().text("first done")),
+        reply_ok(FakeReply::new().call("end_turn", json!({}))),
         reply_ok(FakeReply::new().call("slow", json!({ "ms": 2000 }))),
         reply_ok(say("answered")),
     ]);
@@ -570,7 +570,7 @@ async fn a_folded_message_gets_a_whole_deadline() {
 async fn a_block_or_mute_set_while_a_run_waits_its_turn_holds() {
     let h = harness(vec![
         reply_ok(FakeReply::new().call("slow", json!({ "ms": 3000 }))),
-        reply_ok(FakeReply::new().text("done")),
+        reply_ok(FakeReply::new().call("end_turn", json!({}))),
     ]);
     let sup = supervisor(&h, cfg(8, 4, 60));
     h.world.say(1, 1, "hello");

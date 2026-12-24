@@ -10,13 +10,13 @@ use std::future::Future;
 use std::sync::Arc;
 
 use qbot_context::{
-    ChatBatch, ChatLine, Item, Meta, Outcome, Part, RunEnd, Summary, ToolCall, Transcript, Trim,
-    project,
+    ChatBatch, ChatLine, Instruction, InstructionRole, Item, Meta, Outcome, Part, RunEnd, Summary,
+    ToolCall, Transcript, Trim, project,
 };
 use qbot_core::{Clock, GroupId, ItemSeq, RunId};
 use qbot_llm::{
-    Attribution, Conversation, ForcedToolChoice, LlmError, Provider, Purpose, ReasoningEffort,
-    Renderer, Request, ToolChoice, Usage, attributed,
+    Attribution, Conversation, LlmError, Provider, Purpose, ReasoningEffort, Renderer, Request,
+    Usage, attributed,
 };
 use qbot_wording::{Text, say};
 use tokio::time::Instant;
@@ -74,7 +74,7 @@ pub struct RunReport {
     pub turns: u32,
     pub tool_calls: u32,
     pub sends: u32,
-    /// Responses whose calls were not executed because of text outside a tool call.
+    /// Responses not acted on because of text outside a tool call.
     pub rejected: u32,
     /// Where the run left the group's window starting (an archive ordinal), when the provider
     /// found it too long: later runs start there too.
@@ -101,9 +101,6 @@ struct Run<'a> {
     /// Responses rejected for text outside a tool call, and whether the last one was.
     rejected: u32,
     just_rejected: bool,
-    /// Reasoning was switched off for a forced turn; it stays off for the rest of the run, as
-    /// `ForcedToolChoice::WithoutReasoning` requires.
-    reasoning_off: bool,
     /// The chat item holding the window, and how many of its lines are left out.
     window_item: Option<ItemSeq>,
     trimmed: u32,
@@ -128,7 +125,6 @@ pub async fn execute(deps: &RunDeps, input: &RunInput, cancel: &CancellationToke
         replied: false,
         rejected: 0,
         just_rejected: false,
-        reasoning_off: false,
     };
     let mut end = run.drive().await.unwrap_or_else(|end| end);
     if run.just_rejected && matches!(end, RunEnd::StepLimit | RunEnd::Deadline) {
@@ -190,33 +186,14 @@ impl Run<'_> {
     async fn drive(&mut self) -> Result<RunEnd, RunEnd> {
         self.open().await?;
         let specs = self.deps.tools.specs();
-        let mut choice = ToolChoice::Auto;
         loop {
             self.turns += 1;
-            let calls = self.model_turn(&specs, &choice).await?;
-            choice = ToolChoice::Auto;
+            let calls = self.model_turn(&specs).await?;
             // Decided before any call runs: nobody in the group sees text outside a tool call, and
             // it may be the reply itself, which acting on the calls beside it would lose.
             if self.wrote_text() {
-                if calls.is_empty() && self.input.context.undelivered_note.is_none() {
-                    return Ok(self.spoke());
-                }
                 self.reject(&calls).await?;
-                if self.turns >= self.deps.limits.max_turns {
-                    return Ok(RunEnd::StepLimit);
-                }
-                if calls.is_empty() {
-                    choice = ToolChoice::Required;
-                } else {
-                    self.fold_arrivals().await?;
-                }
-                continue;
-            }
-            if calls.is_empty() {
-                return Ok(self.spoke());
-            }
-            let ends_run = self.tool_turn(&calls).await?;
-            if ends_run {
+            } else if calls.is_empty() || self.tool_turn(&calls).await? {
                 return Ok(self.spoke());
             }
             if self.turns >= self.deps.limits.max_turns {
@@ -226,7 +203,8 @@ impl Run<'_> {
         }
     }
 
-    /// Execute none of the response's calls and tell the model why.
+    /// Execute none of the response's calls and tell the model why: as their results, or, without
+    /// calls, as a note.
     async fn reject(&mut self, calls: &[ToolCall]) -> Result<(), RunEnd> {
         self.rejected += 1;
         self.just_rejected = true;
@@ -237,10 +215,15 @@ impl Run<'_> {
             calls = calls.len(),
             "a response with text outside a tool call was rejected; none of its calls ran"
         );
+        let why = say(Text::OutcomeTextOutside {});
         if !calls.is_empty() {
-            self.record(refuse_turn(calls, &say(Text::OutcomeTextOutside {})))?;
-        } else if let Some(note) = &self.input.context.undelivered_note {
-            self.append(Item::Instruction(note.clone()))?;
+            self.record(refuse_turn(calls, &why))?;
+        } else {
+            self.append(Item::Instruction(Instruction {
+                role: InstructionRole::Developer,
+                text: why,
+                template_hash: "outcome.text_outside".into(),
+            }))?;
         }
         self.persist().await
     }
@@ -287,28 +270,7 @@ impl Run<'_> {
             == Some(true)
     }
 
-    async fn model_turn(
-        &mut self,
-        specs: &[qbot_llm::ToolSpec],
-        choice: &ToolChoice,
-    ) -> Result<Vec<ToolCall>, RunEnd> {
-        let info = self.deps.provider.info();
-        // A provider that forces tools only without reasoning gets this one turn without it.
-        let mut reasoning = self.deps.reasoning;
-        if *choice != ToolChoice::Auto
-            && info.forced_tool_choice == ForcedToolChoice::WithoutReasoning
-        {
-            self.reasoning_off = true;
-        }
-        if self.reasoning_off {
-            reasoning = ReasoningEffort::Off;
-        }
-        let choice =
-            if *choice != ToolChoice::Auto && info.forced_tool_choice == ForcedToolChoice::Never {
-                ToolChoice::Auto
-            } else {
-                choice.clone()
-            };
+    async fn model_turn(&mut self, specs: &[qbot_llm::ToolSpec]) -> Result<Vec<ToolCall>, RunEnd> {
         let answer = loop {
             let view = project(&self.transcript)
                 .map_err(|e| self.environment("projecting the transcript", &e))?;
@@ -316,9 +278,8 @@ impl Run<'_> {
             let request = Request {
                 conversation: &conversation,
                 tools: specs,
-                tool_choice: choice.clone(),
                 parallel_tool_calls: true,
-                reasoning,
+                reasoning: self.deps.reasoning,
                 media: self.deps.media.as_deref(),
             };
             // The provider records the call itself (`qbot_llm::meter`), attributed to this turn.

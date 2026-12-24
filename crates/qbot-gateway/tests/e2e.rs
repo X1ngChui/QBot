@@ -757,7 +757,7 @@ fn spontaneous(rig: &Rig, run: qbot_core::RunId) -> bool {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_line_addressed_to_no_one_can_wake_the_bot_on_its_own() {
     let rig = rig_full(
-        vec![Step::Reply(FakeReply::new().text("nothing to add"))],
+        vec![Step::Reply(FakeReply::new().call("end_turn", json!({})))],
         Duration::from_secs(5),
         1.0,
     )
@@ -840,7 +840,7 @@ async fn runs_become(rig: &Rig, n: usize) {
 async fn a_message_to_another_member_did_not_trigger_the_bot_so_it_can_roll() {
     // "@B what's for dinner?": addressed to someone, but not to the bot.
     let rig = rig_full(
-        vec![Step::Reply(FakeReply::new().text("nothing to add"))],
+        vec![Step::Reply(FakeReply::new().call("end_turn", json!({})))],
         Duration::from_secs(5),
         1.0,
     )
@@ -872,7 +872,7 @@ async fn only_spontaneous_runs_are_one_per_group_and_other_runs_still_overlap_th
                     .call("end_turn", json!({})),
             ),
             // The addressed run that starts meanwhile.
-            Step::Reply(FakeReply::new().text("hello")),
+            Step::Reply(FakeReply::new().call("end_turn", json!({}))),
         ],
         Duration::from_secs(5),
         1.0,

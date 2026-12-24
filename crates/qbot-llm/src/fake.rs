@@ -11,12 +11,12 @@ use qbot_context::{AssistantPart, AssistantTurn, OpaqueReasoning, ToolCall};
 use qbot_core::CallId;
 use serde_json::Value;
 
-use crate::capability::{ForcedToolChoice, ProviderId, ProviderInfo};
+use crate::capability::{ProviderId, ProviderInfo};
 use crate::conversation::{ConvItem, Conversation};
 use crate::error::LlmError;
 use crate::meter::{self, CallKind, Meter};
 use crate::provider::Provider;
-use crate::request::{Request, ToolChoice, validate_request};
+use crate::request::{Request, validate_request};
 use crate::response::{CacheUsage, FinishReason, Response, Usage};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -90,7 +90,6 @@ impl From<FakeReply> for Step {
 pub struct Recorded {
     pub conversation: Conversation,
     pub tool_names: Vec<String>,
-    pub tool_choice: ToolChoice,
     pub reasoning: crate::ReasoningEffort,
 }
 
@@ -122,7 +121,6 @@ impl FakeProvider {
         let info = ProviderInfo {
             id: ProviderId::new("fake"),
             model: "fake-model".to_owned(),
-            forced_tool_choice: ForcedToolChoice::Always,
         };
         Self {
             info,
@@ -138,12 +136,6 @@ impl FakeProvider {
     /// tokens of the answer.
     pub fn with_meter(mut self, meter: Arc<dyn Meter>) -> Self {
         self.meter = Some(meter);
-        self
-    }
-
-    /// Declare when forced tool choice is honored, as a real provider would.
-    pub fn forced_tool_choice(mut self, forced: ForcedToolChoice) -> Self {
-        self.info.forced_tool_choice = forced;
         self
     }
 
@@ -170,7 +162,6 @@ impl FakeProvider {
         inner.recorded.push(Recorded {
             conversation: conversation.clone(),
             tool_names: request.tools.iter().map(|t| t.name.clone()).collect(),
-            tool_choice: request.tool_choice.clone(),
             reasoning: request.reasoning,
         });
         let step = inner
@@ -209,13 +200,6 @@ impl FakeProvider {
                     })
                 }
             });
-        }
-        if request.tool_choice == ToolChoice::Required
-            && !parts.iter().any(|p| matches!(p, AssistantPart::Call(_)))
-        {
-            return Err(LlmError::Protocol(
-                "fake script ignored a forced tool choice".into(),
-            ));
         }
         let turn = AssistantTurn::new(parts);
         let has_calls = turn.calls().next().is_some();

@@ -11,12 +11,6 @@ pub struct ToolSpec {
     pub schema: serde_json::Value,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ToolChoice {
-    Auto,
-    Required,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReasoningEffort {
     Off,
@@ -41,7 +35,6 @@ pub struct LoadedMedia {
 pub struct Request<'a> {
     pub conversation: &'a Conversation,
     pub tools: &'a [ToolSpec],
-    pub tool_choice: ToolChoice,
     pub parallel_tool_calls: bool,
     /// How much the model reasons before answering. The output length is left to the provider:
     /// a local cap only adds a way for a long but valid answer to be cut off.
@@ -54,7 +47,6 @@ impl std::fmt::Debug for Request<'_> {
         f.debug_struct("Request")
             .field("items", &self.conversation.len())
             .field("tools", &self.tools.len())
-            .field("tool_choice", &self.tool_choice)
             .finish_non_exhaustive()
     }
 }

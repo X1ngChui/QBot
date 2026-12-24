@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::capability::{ForcedToolChoice, ProviderId, ProviderInfo};
+use crate::capability::{ProviderId, ProviderInfo};
 use crate::error::LlmError;
 use crate::meter::{self, CallKind, Meter};
 use crate::provider::Provider;
@@ -49,8 +49,6 @@ impl ResponsesProvider {
         let info = ProviderInfo {
             id: ProviderId::new("deepseek"),
             model: cfg.model.clone(),
-            // Measured against the live API: a forced tool choice is refused in thinking mode.
-            forced_tool_choice: ForcedToolChoice::WithoutReasoning,
         };
         Self {
             info,

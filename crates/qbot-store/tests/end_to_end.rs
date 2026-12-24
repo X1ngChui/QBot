@@ -128,7 +128,6 @@ impl ContextSource for PgContext {
                 Trigger::Addressed { .. } | Trigger::Spontaneous => None,
             },
             cursor,
-            undelivered_note: None,
         })
     }
 }
@@ -403,7 +402,11 @@ async fn a_blocked_member_never_creates_a_run_but_stays_in_context() {
 
 #[tokio::test]
 async fn muting_stops_admission_and_a_task_wakes_the_agent_once_it_is_due() {
-    let Some(s) = stack(vec![Step::Reply(FakeReply::new().text("nothing to add"))]).await else {
+    let Some(s) = stack(vec![Step::Reply(
+        FakeReply::new().call("end_turn", json!({})),
+    )])
+    .await
+    else {
         return;
     };
     s.say(1, 501, "remember the meeting").await;
@@ -542,7 +545,7 @@ async fn after_a_crash_claimed_tasks_are_interrupted_and_open_runs_are_closed_ne
     // Process two: same database, fresh objects, a provider that would answer if it were called.
     let after = stack_on(
         db,
-        vec![Step::Reply(FakeReply::new().text("should never run"))],
+        vec![Step::Reply(FakeReply::new().call("end_turn", json!({})))],
     );
     let recovery = after.timers.recover(SystemClock.now()).await.unwrap();
     let closed = after.log.recover_open_runs().await.unwrap();
@@ -582,7 +585,10 @@ async fn run_ids_keep_increasing_across_a_restart() {
     let Some(db) = TestDb::try_new().await else {
         return;
     };
-    let first = stack_on(db, vec![Step::Reply(FakeReply::new().text("one"))]);
+    let first = stack_on(
+        db,
+        vec![Step::Reply(FakeReply::new().call("end_turn", json!({})))],
+    );
     let m = first.say(1, 501, "hello").await;
     let a = first.ask(m, 501).await.unwrap().run;
     let Stack {
@@ -594,7 +600,10 @@ async fn run_ids_keep_increasing_across_a_restart() {
     shutdown.cancel();
     recorder.unwrap().shutdown().await;
 
-    let second = stack_on(db, vec![Step::Reply(FakeReply::new().text("two"))]);
+    let second = stack_on(
+        db,
+        vec![Step::Reply(FakeReply::new().call("end_turn", json!({})))],
+    );
     let m = second.say(2, 501, "hello again").await;
     let b = second.ask(m, 501).await.unwrap().run;
     assert!(

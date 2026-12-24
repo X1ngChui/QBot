@@ -63,12 +63,11 @@ async fn a_send_ends_the_run_with_a_single_model_call() {
     ));
 }
 
-const NOTE: &str = "Your text was not delivered.";
+/// What the model is told about a response with text outside a tool call.
+const NOTE: &str = "Nothing in your last response was executed";
 
-/// A run over `script` in which text without a call gets [`NOTE`].
 async fn run_script(script: Vec<FakeReply>) -> (Harness, RunReport) {
     let h = harness(script.into_iter().map(reply_ok).collect());
-    h.world.set_undelivered_note(NOTE);
     h.world.say(1, 1, "hello");
     let report = run_once(&h, addressed(1, 101)).await;
     (h, report)
@@ -81,8 +80,7 @@ fn end() -> FakeReply {
 fn refused(report: &RunReport, index: usize) -> bool {
     let results = tool_results(report);
     let result = results[index].0;
-    matches!(result.outcome, Outcome::Refused(_))
-        && text_of(result).contains("nothing in this response was executed")
+    matches!(result.outcome, Outcome::Refused(_)) && text_of(result).contains(NOTE)
 }
 
 #[tokio::test]
@@ -216,16 +214,6 @@ async fn a_closing_turn_that_fails_leaves_a_delivered_run() {
     assert_eq!(report.end, RunEnd::ModelError);
 }
 
-#[tokio::test]
-async fn a_tool_free_turn_ends_silently() {
-    let h = harness(vec![reply_ok(FakeReply::new().text("I will not reply"))]);
-    h.world.say(1, 1, "hello");
-    let report = run_once(&h, addressed(1, 101)).await;
-    assert_eq!(report.end, RunEnd::Completed);
-    assert!(h.world.sent().is_empty());
-    assert_eq!(report.sends, 0);
-}
-
 #[tokio::test(start_paused = true)]
 async fn reads_run_concurrently_and_sends_run_after_them_in_call_order() {
     let turn = FakeReply::new()
@@ -234,10 +222,7 @@ async fn reads_run_concurrently_and_sends_run_after_them_in_call_order() {
         .call("say", json!({ "text": "second" }))
         .call("slow", json!({ "ms": 1000 }))
         .call("echo", json!({ "text": "x" }));
-    let h = harness(vec![
-        reply_ok(turn),
-        reply_ok(FakeReply::new().text("done")),
-    ]);
+    let h = harness(vec![reply_ok(turn), reply_ok(end())]);
     h.world.say(1, 1, "hello");
     let started = tokio::time::Instant::now();
     let report = run_once(&h, addressed(1, 101)).await;
@@ -275,10 +260,7 @@ async fn bad_calls_get_their_own_results_and_never_reject_the_batch() {
         .call("echo", json!({ "text": "ok" }))
         .call("echo", json!({ "wrong": 1 }))
         .call("slow", json!({ "ms": "not a number" }));
-    let h = harness(vec![
-        reply_ok(turn),
-        reply_ok(FakeReply::new().text("done")),
-    ]);
+    let h = harness(vec![reply_ok(turn), reply_ok(FakeReply::new().text(" "))]);
     h.world.say(1, 1, "hello");
     let report = run_once(&h, addressed(1, 101)).await;
 
@@ -307,10 +289,7 @@ async fn every_requested_call_runs_with_no_local_count_cap() {
     for i in 0..40 {
         turn = turn.call("echo", json!({ "text": i.to_string() }));
     }
-    let h = harness(vec![
-        reply_ok(turn),
-        reply_ok(FakeReply::new().text("done")),
-    ]);
+    let h = harness(vec![reply_ok(turn), reply_ok(FakeReply::new().text(" "))]);
     h.world.say(1, 1, "hello");
     let report = run_once(&h, addressed(1, 101)).await;
     assert_eq!(report.tool_calls, 40);
@@ -327,7 +306,7 @@ async fn a_large_tool_result_is_passed_through_untouched() {
     let big = "x".repeat(200_000);
     let h = harness(vec![
         reply_ok(FakeReply::new().call("echo", json!({ "text": big }))),
-        reply_ok(FakeReply::new().text("done")),
+        reply_ok(end()),
     ]);
     h.world.say(1, 1, "hello");
     let report = run_once(&h, addressed(1, 101)).await;
@@ -344,7 +323,7 @@ async fn a_send_beyond_the_limit_is_refused_by_the_tool_not_the_loop() {
                     .call("say", json!({"text":"a"}))
                     .call("say", json!({"text":"b"})),
             ),
-            reply_ok(FakeReply::new().text("done")),
+            reply_ok(end()),
         ],
         RunLimits::default(),
         1,
@@ -363,10 +342,7 @@ async fn a_send_beyond_the_limit_is_refused_by_the_tool_not_the_loop() {
 #[tokio::test]
 async fn new_chat_is_folded_in_between_turns_without_duplicating_the_echo() {
     let first = FakeReply::new().call("say", json!({ "text": "hello back" }));
-    let h = harness(vec![
-        reply_ok(first),
-        reply_ok(FakeReply::new().text("done")),
-    ]);
+    let h = harness(vec![reply_ok(first), reply_ok(end())]);
     h.world.say(1, 1, "hello");
     h.world.chatter_after_next_send(2, 2, "me too");
     let report = run_once(&h, addressed(1, 101)).await;
@@ -406,10 +382,7 @@ async fn new_chat_is_folded_in_between_turns_without_duplicating_the_echo() {
 #[tokio::test]
 async fn dice_results_are_observed_through_the_echo() {
     let first = FakeReply::new().call("say", json!({ "dice": true }));
-    let h = harness(vec![
-        reply_ok(first),
-        reply_ok(FakeReply::new().text("nice roll")),
-    ]);
+    let h = harness(vec![reply_ok(first), reply_ok(end())]);
     h.world.say(1, 1, "roll a dice");
     let report = run_once(&h, addressed(1, 101)).await;
     let results = tool_results(&report);
@@ -542,7 +515,7 @@ async fn the_prefix_and_tools_stay_identical_across_turns() {
     let script = vec![
         reply_ok(FakeReply::new().call("echo", json!({"text":"a"}))),
         reply_ok(FakeReply::new().call("echo", json!({"text":"b"}))),
-        reply_ok(FakeReply::new().text("done")),
+        reply_ok(end()),
     ];
     let h = harness(script);
     h.world.say(1, 1, "hello");
@@ -572,7 +545,7 @@ async fn earlier_turns_are_never_rewritten_so_every_request_extends_the_last() {
         reply_ok(FakeReply::new().call("say", json!({"text":"hello"}))),
         reply_ok(FakeReply::new().call("echo", json!({"text":"x"}))),
         reply_ok(FakeReply::new().call("echo", json!({"text":"y"}))),
-        reply_ok(FakeReply::new().text("done")),
+        reply_ok(end()),
     ];
     let h = harness(script);
     h.world.say(1, 1, "hello");
@@ -625,7 +598,7 @@ async fn usage_records_cover_model_and_tool_calls() {
 
 #[tokio::test]
 async fn a_wake_trigger_carries_its_intent_as_a_lower_trust_note() {
-    let h = harness(vec![reply_ok(FakeReply::new().text("nothing to say"))]);
+    let h = harness(vec![reply_ok(end())]);
     h.world.say(1, 1, "hello");
     let wake = qbot_agent::Trigger::Wake {
         timer: qbot_core::TimerId::new(7),
@@ -762,7 +735,7 @@ async fn summaries_come_before_the_chat_from_the_first_request() {
 }
 
 #[tokio::test]
-async fn text_without_a_tool_call_gets_the_note_every_time_and_the_next_turn_must_call_a_tool() {
+async fn text_without_a_tool_call_gets_the_note_every_time_and_the_run_goes_on() {
     let text = || reply_ok(FakeReply::new().text("sure, see you at eight"));
     let h = harness(vec![
         text(),
@@ -773,7 +746,6 @@ async fn text_without_a_tool_call_gets_the_note_every_time_and_the_next_turn_mus
         text(),
         reply_ok(end()),
     ]);
-    h.world.set_undelivered_note("Your text was not delivered.");
     h.world.say(1, 1, "are we meeting tonight?");
     let report = run_once(&h, addressed(1, 101)).await;
 
@@ -781,15 +753,11 @@ async fn text_without_a_tool_call_gets_the_note_every_time_and_the_next_turn_mus
     assert_eq!(report.rejected, 3);
     assert_eq!(h.world.sent().len(), 1, "the reply reached the group once");
     let recorded = h.fake.recorded();
-    let forced: Vec<_> = recorded
+    let told: Vec<_> = recorded
         .iter()
-        .map(|r| r.tool_choice == qbot_llm::ToolChoice::Required)
+        .map(|r| format!("{:?}", r.conversation).matches(NOTE).count())
         .collect();
-    assert_eq!(forced, [false, true, false, true, false, true]);
-    assert!(
-        format!("{:?}", recorded[1].conversation).contains("Your text was not delivered."),
-        "the model is told why"
-    );
+    assert_eq!(told, [0, 1, 1, 2, 2, 3], "the model is told why each time");
 }
 
 #[tokio::test]
@@ -797,32 +765,7 @@ async fn a_blank_response_without_calls_is_plain_silence() {
     let (h, report) = run_script(vec![FakeReply::new().text("  ")]).await;
     assert_eq!((report.end, report.rejected), (RunEnd::Completed, 0));
     assert_eq!(h.fake.recorded().len(), 1, "no note");
-}
-
-#[tokio::test]
-async fn a_provider_that_forces_tools_only_without_reasoning_keeps_reasoning_off_afterwards() {
-    use qbot_llm::{ForcedToolChoice, ReasoningEffort};
-    let fake = qbot_llm::fake::FakeProvider::new(vec![
-        reply_ok(FakeReply::new().text("the answer, as text")),
-        reply_ok(FakeReply::new().call("echo", json!({ "text": "x" }))),
-        reply_ok(say("the answer")),
-    ])
-    .forced_tool_choice(ForcedToolChoice::WithoutReasoning);
-    let h = harness_from(fake, RunLimits::default(), 4);
-    h.world.set_undelivered_note("Your text was not delivered.");
-    h.world.say(1, 1, "hello");
-    let report = run_once(&h, addressed(1, 101)).await;
-    assert_eq!(report.end, RunEnd::Delivered);
-    let reasoning: Vec<_> = h.fake.recorded().iter().map(|r| r.reasoning).collect();
-    assert_eq!(
-        reasoning,
-        [
-            ReasoningEffort::Low,
-            ReasoningEffort::Off,
-            ReasoningEffort::Off
-        ],
-        "off for the forced turn and for the rest of the run"
-    );
+    assert!(h.world.sent().is_empty());
 }
 
 /// A tool that asks a model itself, as recall asks the embedder and web search the search
@@ -855,7 +798,6 @@ impl qbot_agent::Tool for Ask {
         let request = qbot_llm::Request {
             conversation: &conversation,
             tools: &[],
-            tool_choice: qbot_llm::ToolChoice::Auto,
             parallel_tool_calls: false,
             reasoning: qbot_llm::ReasoningEffort::Off,
             media: None,

@@ -65,7 +65,8 @@ pub fn hold(ms: u64) -> Step {
 }
 
 pub fn done() -> Step {
-    Step::Reply(FakeReply::new().text("done"))
+    // Nothing said and nothing called: the run ends.
+    Step::Reply(FakeReply::new().text(" "))
 }
 
 /// A job runner whose results are scripted; records every run.

@@ -749,11 +749,6 @@ impl ContextSource for PromptContext {
         unnamed.retain(|number, _| !listed.contains(number));
         let names = self.names(group, &unnamed).await;
         let remembered = self.memories_here(group, &here, &activity, as_of).await?;
-        let undelivered_note = Instruction {
-            role: InstructionRole::Developer,
-            text: render_template(Template::UndeliveredNote, &[]).map_err(env)?,
-            template_hash: Template::UndeliveredNote.hash(),
-        };
         Ok(OpenedContext {
             instructions,
             trigger_note: self
@@ -764,7 +759,6 @@ impl ContextSource for PromptContext {
             first_ordinal: first,
             members,
             cursor,
-            undelivered_note: Some(undelivered_note),
         })
     }
 

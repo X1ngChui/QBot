@@ -147,7 +147,8 @@ pub enum InstructionRole {
 pub struct Instruction {
     pub role: InstructionRole,
     pub text: String,
-    /// Hash of the template that produced the text, so the prefix is attributable.
+    /// Hash of the template that produced the text, or the key of the short text it is, so the
+    /// prefix is attributable.
     pub template_hash: String,
 }
 

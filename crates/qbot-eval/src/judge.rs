@@ -2,8 +2,7 @@
 
 use qbot_context::{ChatLine, Speaker};
 use qbot_llm::{
-    Content, ConvItem, Conversation, Message, Provider, ReasoningEffort, Request, Role, ToolChoice,
-    ToolSpec,
+    Content, ConvItem, Conversation, Message, Provider, ReasoningEffort, Request, Role, ToolSpec,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -173,7 +172,6 @@ pub async fn judge(
             .respond(Request {
                 conversation: &conversation,
                 tools: &tools,
-                tool_choice: ToolChoice::Auto,
                 parallel_tool_calls: false,
                 reasoning: ReasoningEffort::Medium,
                 media: None,

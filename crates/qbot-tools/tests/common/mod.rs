@@ -231,7 +231,8 @@ pub fn reply(r: FakeReply) -> Step {
 }
 
 pub fn done() -> Step {
-    Step::Reply(FakeReply::new().text("done"))
+    // Nothing said and nothing called: the run ends.
+    Step::Reply(FakeReply::new().text(" "))
 }
 
 pub fn send(text: &str) -> Value {

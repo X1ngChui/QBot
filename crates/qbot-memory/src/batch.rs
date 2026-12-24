@@ -21,7 +21,7 @@ use qbot_core::marker::one_line;
 use qbot_core::{CallId, UnixMillis};
 use qbot_llm::{
     Content, ConvItem, Conversation, FinishReason, LlmError, Message, Provider, ReasoningEffort,
-    Request, Role, ToolChoice, ToolOutput, ToolSpec,
+    Request, Role, ToolOutput, ToolSpec,
 };
 use qbot_wording::{Text, say};
 use schemars::JsonSchema;
@@ -642,7 +642,6 @@ impl BatchReader {
                 .respond(Request {
                     conversation: &conversation,
                     tools: &self.tools,
-                    tool_choice: ToolChoice::Auto,
                     parallel_tool_calls: false,
                     reasoning: self.reasoning,
                     media: None,

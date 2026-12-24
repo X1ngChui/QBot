@@ -28,7 +28,7 @@ pub mod responses;
 pub mod schema;
 pub mod search;
 
-pub use capability::{ForcedToolChoice, ProviderId, ProviderInfo};
+pub use capability::{ProviderId, ProviderInfo};
 pub use conversation::{
     Content, ConvItem, Conversation, ConversationError, Message, PlainRenderer, Renderer, Role,
     ToolOutput,
@@ -37,7 +37,5 @@ pub use embedding::{Embedder, EmbedderInfo, Embeddings, FakeEmbedder, HttpEmbedd
 pub use error::LlmError;
 pub use meter::{Attribution, CallKind, MemoryMeter, Meter, ProviderCall, Purpose, attributed};
 pub use provider::Provider;
-pub use request::{
-    LoadedMedia, MediaStore, ReasoningEffort, Request, ToolChoice, ToolSpec, validate_request,
-};
+pub use request::{LoadedMedia, MediaStore, ReasoningEffort, Request, ToolSpec, validate_request};
 pub use response::{CacheUsage, FinishReason, Response, Usage};

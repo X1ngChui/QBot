@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use qbot_llm::{
     Content, ConvItem, Conversation, LlmError, LoadedMedia, MediaStore, Message, Provider,
-    ReasoningEffort, Request, Role, ToolChoice,
+    ReasoningEffort, Request, Role,
 };
 
 use sha2::{Digest, Sha256};
@@ -72,7 +72,6 @@ impl Describer for LlmDescriber {
         let request = Request {
             conversation: &conversation,
             tools: &[],
-            tool_choice: ToolChoice::Auto,
             parallel_tool_calls: false,
             // A description is a sentence or two; there is nothing to reason through.
             reasoning: ReasoningEffort::Off,

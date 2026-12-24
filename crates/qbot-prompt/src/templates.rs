@@ -16,11 +16,10 @@ pub enum Template {
     TriggerSpontaneous,
     DescribeImage,
     LearnedKnowledge,
-    UndeliveredNote,
 }
 
 impl Template {
-    pub const ALL: [Template; 11] = [
+    pub const ALL: [Template; 10] = [
         Template::ReplySystem,
         Template::Legend,
         Template::PersonaBlock,
@@ -31,7 +30,6 @@ impl Template {
         Template::TriggerSpontaneous,
         Template::DescribeImage,
         Template::LearnedKnowledge,
-        Template::UndeliveredNote,
     ];
 
     pub fn text(self) -> &'static str {
@@ -46,7 +44,6 @@ impl Template {
             Template::TriggerSpontaneous => include_str!("../../../prompts/trigger_spontaneous.md"),
             Template::DescribeImage => include_str!("../../../prompts/describe_image.md"),
             Template::LearnedKnowledge => include_str!("../../../prompts/learned_knowledge.md"),
-            Template::UndeliveredNote => include_str!("../../../prompts/undelivered_note.md"),
         }
     }
 
@@ -67,7 +64,6 @@ impl Template {
             Template::TriggerSpontaneous => &["now", "timezone", "names", "people"],
             Template::DescribeImage => &["language"],
             Template::LearnedKnowledge => &["entries"],
-            Template::UndeliveredNote => &[],
         }
     }
 
@@ -99,7 +95,6 @@ impl Template {
             Template::TriggerSpontaneous => "trigger_spontaneous",
             Template::DescribeImage => "describe_image",
             Template::LearnedKnowledge => "learned_knowledge",
-            Template::UndeliveredNote => "undelivered_note",
         }
     }
 }

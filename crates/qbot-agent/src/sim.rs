@@ -42,7 +42,6 @@ struct World {
     summaries_offered: Vec<String>,
     /// Where runs left the window starting (archive ordinals, its first line being 1), in order.
     cuts: Vec<u64>,
-    undelivered_note: Option<Instruction>,
     /// Timestamp for the next line, advancing a second per line; 0 uses the message number.
     time: i64,
     /// The trigger of every run that opened its context, in order.
@@ -144,14 +143,6 @@ impl SimWorld {
     }
 
     /// The note runs give the model when it writes text without calling a tool.
-    pub fn set_undelivered_note(&self, note: &str) {
-        self.lock().undelivered_note = Some(Instruction {
-            role: InstructionRole::Developer,
-            text: note.to_owned(),
-            template_hash: "sim".into(),
-        });
-    }
-
     /// Where runs left the window starting, in order.
     pub fn cuts(&self) -> Vec<u64> {
         self.lock().cuts.clone()
@@ -370,7 +361,6 @@ impl ContextSource for SimWorld {
             members: Vec::new(),
             trigger_note,
             cursor,
-            undelivered_note: world.undelivered_note.clone(),
         })
     }
 

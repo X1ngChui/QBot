@@ -17,7 +17,7 @@ use qbot_llm::responses::{
 use qbot_llm::search::{SearchDepth, TavilyConfig, TavilySearch};
 use qbot_llm::{
     Content, ConvItem, Conversation, FinishReason, Message, Provider, ReasoningEffort, Request,
-    Role, ToolChoice, ToolOutput as WireOutput,
+    Role, ToolOutput as WireOutput,
 };
 use qbot_tools::{WebSearchArgs, WebSearchTool};
 
@@ -83,7 +83,6 @@ async fn the_model_searches_the_web_and_answers_from_the_results() {
     let request = |conversation| Request {
         conversation,
         tools: &specs,
-        tool_choice: ToolChoice::Auto,
         parallel_tool_calls: true,
         reasoning: ReasoningEffort::Low,
         media: None,

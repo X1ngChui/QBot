@@ -318,14 +318,10 @@ enum Outcome { Ok, Error(ErrorKind), Refused(RefusalReason), Skipped, Interrupte
   reference (`prompts/typst.md`) is part of the tool's own text and so of the cached prefix; a test
   compiles every example in it. The limit is one count for both
   tools, and what became of a send is counted and reported by the same code (`send::Sender`).
-- **Tool choice per turn.** Every turn of a run must call a tool (a turn without one ends the
-  run), but a turn asks for `ToolChoice::Auto`, not a forced choice: the reply keeps its
-  reasoning, and DeepSeek's Responses API refuses any forced `tool_choice` (`required` or a
-  named function) whenever thinking is on, which it is by default (re-measured 2026-10-14, and
-  2026-10-21 on `deepseek-flash` as DeepSeek-V4.1-Flash-1017 through both the Responses and the
-  Chat Completions API, efforts low, high and max: "Thinking mode does not support this
-  tool_choice"; with `reasoning.effort = none` a forced choice is accepted; the live test
-  `deepseek_forced_tool_choice_with_thinking_on_the_real_api` measures it). In thinking mode the model tends to answer in plain text when the
+- **No forced tool choice.** Every turn of a run should call a tool, and the prompts are what makes
+  it: DeepSeek refuses a forced `tool_choice` whenever thinking is on, and thinking once a run has
+  had a turn without it (measured 2026-10-21 on `deepseek-flash`), so forcing would cost the reply
+  its reasoning. In thinking mode the model tends to answer in plain text when the
   request ends on chat rather than on an instruction (6 of 6 replays of a real reply request,
   against 0 of 6 without thinking), so every trigger note ends by saying to reply through
   a send or `end_turn`; with that line (then naming `send_messages` or the former `stay_silent`), 11 of 12 replays called a tool directly.
@@ -343,16 +339,11 @@ enum Outcome { Ok, Error(ErrorKind), Refused(RefusalReason), Skipped, Interrupte
   itself, so a response is judged before any of its calls runs: if it has text (reasoning does not
   count), none of them is executed, whatever they are. Each gets a refused result that says why, and
   the model makes them again, with the text in `send_messages` or left out. Text without any call
-  gets the same explanation as a note (`prompts/undelivered_note.md`) and one turn with a forced
-  tool choice. This happens every time; only `max_turns` and the reply deadline bound it, and a run
+  gets the same explanation (`outcome.text_outside`) as a note; in 20 of 20 test calls the model
+  answered the note with the right tool. This happens every time; only `max_turns` and the reply deadline bound it, and a run
   that ends at one of them right after a rejection logs a warning, since a reply may have been lost.
   A rejected send does not count against the messages of a reply. `qbot-eval` reports the rejected
   responses.
-- **Forced tool choice is a provider capability** (`ForcedToolChoice`). DeepSeek refuses a
-  forced choice with reasoning on, and refuses a reasoning turn after one without it (both
-  measured on the live API, pinned by an ignored live test), so on DeepSeek the forced turn and
-  the rest of that run go without reasoning. A provider that declares `Always` is forced as it
-  is; one that declares `Never` gets `Auto` and the note alone.
 - **Executor.** Reads run concurrently, each with its own result; a failed one affects nothing
   else. Then writes (sends included) run one at a time in call order and stop at the first that
   fails, is refused or unconfirmed, or names no tool: every later write of the response is
@@ -453,7 +444,7 @@ enum Outcome { Ok, Error(ErrorKind), Refused(RefusalReason), Skipped, Interrupte
   instructions. Everything else carries its provenance in its structure rather than in repeated
   warnings:
   - The rules, reading guide, persona and operator group background are system messages. Notes
-    for the model (the undelivered-text note) are developer messages.
+    for the model (why a response with text was not acted on) are developer messages.
   - Chat lines, episode summaries, the trigger note (names, memories, a task's intent), the
     roster and learned group knowledge are user content (`InstructionRole::Trigger`,
     `InstructionRole::Reference`). They are assembled by the system, but their names and memories
@@ -650,7 +641,7 @@ the `media_ref` row the platform reference came in.
 ## 11. Providers (`qbot-llm`)
 
 - One `Provider` trait with one method, `respond`. A request carries the complete logical
-  conversation (lowered from the transcript view through a renderer), the tools, the tool choice,
+  conversation (lowered from the transcript view through a renderer), the tools
   and the reasoning effort; the answer is one whole turn. Nothing is
   streamed: every consumer (sending a message, running tools, storing an episode, a picture's
   description) needs the complete turn, and no person watches it being written.
@@ -658,8 +649,6 @@ the `media_ref` row the platform reference came in.
   state, so every call replays the whole conversation, which is what keeps the provider's
   prefix cache hitting. What it lacks the adapter absorbs: a developer message goes as a user
   message, and an image goes as an uploaded file.
-- **One capability** is declared for callers to decide by: when a tool call can be forced
-  (`ForcedToolChoice`). An unsupported request fails with `LlmError::Unsupported`.
 - **Reasoning items never leave the adapter**; a turn keeps the provider's raw output to echo back
   to the same provider.
 - **The output length is the provider's.** No request carries a local output cap: the provider

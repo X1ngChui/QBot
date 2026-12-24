@@ -140,9 +140,6 @@ pub struct OpenedContext {
     /// Lower-trust note about the trigger (for example a task intent), appended after the window.
     pub trigger_note: Option<Instruction>,
     pub cursor: ArchiveCursor,
-    /// Told to the model when a response is text without a tool call, which nobody in the group
-    /// sees. Followed by one turn that must call a tool. `None` ends the run there instead.
-    pub undelivered_note: Option<Instruction>,
 }
 
 #[async_trait]

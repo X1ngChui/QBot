@@ -4,7 +4,7 @@ mod common;
 
 use common::*;
 use qbot_llm::fake::{FakeProvider, FakeReply, Step};
-use qbot_llm::{CacheUsage, LlmError, Provider, ToolChoice};
+use qbot_llm::{CacheUsage, LlmError, Provider};
 use serde_json::json;
 
 #[tokio::test]
@@ -62,14 +62,6 @@ async fn scripted_failures_and_script_bugs_surface_as_errors() {
         bad.respond(request(&conv, &tools)).await,
         Err(LlmError::Protocol(_))
     ));
-
-    let lazy = FakeProvider::new([second_reply().into()]);
-    let mut req = request(&conv, &tools);
-    req.tool_choice = ToolChoice::Required;
-    assert!(
-        matches!(lazy.respond(req).await, Err(LlmError::Protocol(_))),
-        "a forced call must be honored"
-    );
 }
 
 #[tokio::test]

@@ -12,7 +12,6 @@ use qbot_llm::responses::sim::SimStep;
 use qbot_llm::responses::{HttpResponse, ResponsesConfig, ResponsesProvider, Transport};
 use qbot_llm::{
     Content, ConvItem, Conversation, FinishReason, LlmError, MediaStore, Provider, ReasoningEffort,
-    ToolChoice,
 };
 use serde_json::{Value, json};
 
@@ -104,26 +103,6 @@ async fn own_output_items_are_echoed_back_verbatim() {
         json!({ "type": "function_call_output", "call_id": first.calls().next().unwrap().id.as_str(), "output": "sent #2" })
     );
     assert!(server.requests()[1].get("previous_response_id").is_none());
-}
-
-#[tokio::test]
-async fn forced_tool_choice_follows_capabilities() {
-    let (tools, conv) = (tools(), base_conversation());
-
-    let (_, deepseek) = sim_provider(sim_steps(&[second_reply()]));
-    let mut req = request(&conv, &tools);
-    req.tool_choice = ToolChoice::Required;
-    assert_eq!(
-        deepseek.respond(req).await.unwrap_err(),
-        LlmError::Unsupported("forced tool choice with reasoning on")
-    );
-    // With reasoning off DeepSeek takes it.
-    let (server, deepseek) = sim_provider(sim_steps(&[second_reply()]));
-    let mut req = request(&conv, &tools);
-    req.tool_choice = ToolChoice::Required;
-    req.reasoning = ReasoningEffort::Off;
-    deepseek.respond(req).await.unwrap();
-    assert_eq!(server.requests()[0]["tool_choice"], json!("required"));
 }
 
 struct OneImage;
@@ -480,8 +459,4 @@ fn the_adapter_says_what_callers_decide_by() {
     let provider = ResponsesProvider::new(ResponsesConfig::new("m"), Arc::new(Hang));
     let info = provider.info();
     assert_eq!(info.id.as_str(), "deepseek");
-    assert_eq!(
-        info.forced_tool_choice,
-        qbot_llm::ForcedToolChoice::WithoutReasoning
-    );
 }
