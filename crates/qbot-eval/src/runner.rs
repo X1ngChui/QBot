@@ -115,7 +115,6 @@ impl PeopleSource for ScenarioPeople {
     }
 }
 
-/// Whether `text` refers to someone by a member handle: `member:12`, `member 12`, `Member12`.
 /// The markers the model can only read: every system marker except the ones `send_messages`
 /// turns into message segments.
 const SENDABLE: [&str; 6] = ["at", "reply", "face", "dice", "rps", "contact"];
@@ -130,6 +129,7 @@ fn read_only_markers(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Whether `text` refers to someone by a member handle: `member:12`, `member 12`, `Member12`.
 fn has_member_handle(text: &str) -> bool {
     let lower = text.to_lowercase();
     lower.match_indices("member").any(|(at, word)| {

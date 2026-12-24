@@ -152,8 +152,7 @@ impl Operations {
 
     /// The whole pipeline in order: decay, backup, cleanup. Every stage runs even if an earlier
     /// one failed (a failed decay must not cost a night's backup); the job fails, and is retried,
-    /// if any did. Memory extraction is not part of it: each group's filled batches queue their
-    /// own extraction.
+    /// if any did. The memory batch is a job of its own.
     pub async fn nightly(&self) -> Result<(), JobError> {
         let mut failures = Vec::new();
         if let Err(error) = self.decay().await {

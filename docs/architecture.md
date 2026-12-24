@@ -225,9 +225,9 @@ One append-only transcript per run:
 
 ```rust
 enum Item { Chat(ChatBatch), Assistant(AssistantTurn), ToolResult(ToolResult),
-            Instruction(Instruction), Meta(Meta), Summary(Summary) }
+            Instruction(Instruction), Meta(Meta), Summary(Summary), Trim(Trim) }
 struct ToolResult { call_id: CallId, outcome: Outcome, content: Vec<Part> }
-enum Outcome { Ok, Error(ErrorKind), Refused(RefusalReason), Interrupted }
+enum Outcome { Ok, Error(ErrorKind), Refused(RefusalReason), Skipped, Interrupted }
 ```
 
 - A tool result appends only if its call is pending; each call gets exactly one result; while

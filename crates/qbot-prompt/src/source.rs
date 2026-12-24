@@ -197,7 +197,7 @@ impl PromptContext {
         })
     }
 
-    /// The names besides its persona's that members call the bot (ot.nicknames), so memory
+    /// The names besides its persona's that members call the bot (`bot.nicknames`), so memory
     /// extraction never takes one for a member's name.
     pub fn with_bot_nicknames(mut self, nicknames: &[String]) -> Self {
         self.bot_nicknames = nicknames

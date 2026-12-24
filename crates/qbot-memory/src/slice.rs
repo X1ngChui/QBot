@@ -38,7 +38,7 @@ impl SliceLine {
     }
 }
 
-/// What the extractor is told besides the lines: who the people in them are and what the group
+/// What the batch is told besides the lines: who the people in them are and what the group
 /// is, rendered, the time zone the lines' times are shown in, and the chat the lines continue.
 #[derive(Debug, Clone)]
 pub struct Background {

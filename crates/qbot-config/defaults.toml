@@ -114,8 +114,8 @@ half_life_episodes = { lasting = 200, ongoing = 40, current = 10 }
 # Memories a group keeps per member and about itself, in every state (a replaced or ended memory
 # counts until it makes way). When an episode leaves a subject over its room, the replaced and
 # ended memories go first, then the current ones worth least, never what that episode said; the
-# episodes keep what was said. Bounds what accumulates in a busy group and what the extractor
-# reads about each member.
+# episodes keep what was said. Bounds what accumulates in a busy group and what the daily
+# batch reads about each member.
 per_member = 30
 group = 120
 
@@ -152,9 +152,8 @@ api_key_secret = "VISION_API_KEY"
 # An OpenAI-compatible embeddings endpoint.
 endpoint = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 model = "text-embedding-v4"
-# Vector width. After changing the model or the width, a group's next extraction (queued by its
-# next filled batch) re-embeds its existing episodes; until then recall finds only those already
-# embedded.
+# Vector width. After changing the model or the width, each group's next daily batch
+# re-embeds its existing episodes; until then recall finds only those already embedded.
 dims = 2048
 # Inputs per request the endpoint accepts.
 max_batch = 10

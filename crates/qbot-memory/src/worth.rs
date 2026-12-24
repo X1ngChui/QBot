@@ -113,7 +113,7 @@ pub struct Capacity {
 }
 
 impl Default for Capacity {
-    /// Bounds what a busy group accumulates and what the extractor reads about each member.
+    /// Bounds what a busy group accumulates and what the batch reads about each member.
     fn default() -> Self {
         Self {
             per_member: 30,

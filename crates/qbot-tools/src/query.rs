@@ -157,12 +157,12 @@ fn flatten(mut parts: Vec<TextQuery>, join: fn(Vec<TextQuery>) -> TextQuery) -> 
     }
 }
 
-/// Parse a query, or say what is wrong with it and where (in characters, from 1).
 /// How deeply parentheses may nest. The parser and every walk of the tree recurse once per level,
 /// so a query of thousands of `(` (pasted by a member, copied by the model) would overflow the
 /// stack and abort the process; no real search needs more than a few levels.
 pub const MAX_NESTING: usize = 16;
 
+/// Parse a query, or say what is wrong with it and where (in characters, from 1).
 pub fn parse_query(text: &str) -> Result<TextQuery, String> {
     if nesting(text) > MAX_NESTING {
         return Err(say(Text::SearchHistoryQueryTooDeep {

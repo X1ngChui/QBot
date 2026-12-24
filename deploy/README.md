@@ -36,7 +36,7 @@ Lowest to highest; a later layer overrides an earlier one key by key.
 Layering is done by [Figment](https://docs.rs/figment). Tables merge; arrays and scalars replace.
 For environment variables, `__` separates levels and the name is case-insensitive:
 `QBOT__PROVIDERS__TEXT__MODEL=deepseek-pro`. Values are parsed by Figment's rules: `true`/`false`,
-numbers and `[...]` arrays are typed (`QBOT__SCHEDULER__JOB_BACKOFF_SECS="[30, 60]"`), anything
+numbers and `[...]` arrays are typed (`QBOT__NETWORK__PROXY_FOR='["text"]'`), anything
 else is a string. There is no coercion in either direction: a string that looks like a number must
 be quoted (`QBOT__DATABASE__NAME='"2024"'`), and a number is refused where text belongs.
 
@@ -127,12 +127,12 @@ NapCat is untouched and reconnects by itself.
 - **Web search and page reading** (the `web_search` and `read_url` tools, through Tavily) are
   offered when `providers.search.enabled = true`; they need `secrets/search_api_key` and a
   matching entry under `secrets:` in the compose file. Off by default: the tools are then not
-  offered.
+  offered. A used-up plan allowance is reported to the model as unavailable search; no local
+  quota is kept on top of the provider's.
 - **Outbound proxy.** `network.proxy` sends outbound traffic through one HTTP(S) proxy, for hosts
   that cannot reach a provider directly; `network.proxy_for` lists which services use it (text,
   vision, embedding, search, media), and the rest connect directly. Proxy variables in the
-  environment are ignored, so the configuration alone decides the route. A used-up plan allowance is reported to the model as
-  unavailable search; no local quota is kept on top of the provider's.
+  environment are ignored, so the configuration alone decides the route.
 - A message's media is worked on when it arrives. A reply waits up to `media.reply_wait_secs`
   (25) for the group's
   pictures and clips still being worked on, then goes ahead with whatever is ready. Descriptions
