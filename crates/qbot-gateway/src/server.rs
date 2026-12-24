@@ -29,16 +29,13 @@ pub struct GatewayServer {
     pub bot: AccountId,
     /// When set, connections must present it as a bearer token or an `access_token` query value.
     pub access_token: Option<Arc<str>>,
-    pub path: Arc<str>,
     /// Ends open connections on shutdown.
     pub cancel: CancellationToken,
 }
 
 impl std::fmt::Debug for GatewayServer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("GatewayServer")
-            .field("path", &self.path)
-            .finish_non_exhaustive()
+        f.debug_struct("GatewayServer").finish_non_exhaustive()
     }
 }
 
@@ -65,8 +62,7 @@ impl GatewayServer {
     }
 
     pub fn router(self) -> Router {
-        let path = self.path.to_string();
-        Router::new().route(&path, get(upgrade)).with_state(self)
+        Router::new().route(PATH, get(upgrade)).with_state(self)
     }
 }
 

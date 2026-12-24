@@ -12,14 +12,14 @@ use qbot_core::{GroupId, marker};
 use serde_json::{Value, json};
 
 use crate::bridge::{Bridge, CallError};
-use crate::echo::{Echo, EchoBoard};
+use crate::echo::{ECHO_TIMEOUT, Echo, EchoBoard};
 use crate::intake::Intake;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeliveryTimeouts {
     /// How long the platform may take to accept a send.
     pub action: Duration,
-    /// How long after acceptance the bot's own message may take to be reported back.
+    /// How long to wait for the bot's own message after acceptance ([`ECHO_TIMEOUT`]).
     pub echo: Duration,
 }
 
@@ -27,7 +27,7 @@ impl Default for DeliveryTimeouts {
     fn default() -> Self {
         Self {
             action: Duration::from_secs(10),
-            echo: Duration::from_secs(15),
+            echo: ECHO_TIMEOUT,
         }
     }
 }

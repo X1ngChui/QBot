@@ -40,10 +40,12 @@ impl std::fmt::Debug for PgTarget {
     }
 }
 
+/// What a dump's file name starts with; other files in the directory are left alone.
+const PREFIX: &str = "qbot-";
+
 #[derive(Debug, Clone)]
 pub struct BackupConfig {
     pub dir: PathBuf,
-    pub prefix: String,
     /// Dumps kept after rotation (at least one).
     pub keep: usize,
     /// How long one dump or verification may take.
@@ -59,7 +61,6 @@ impl BackupConfig {
     pub fn new(dir: PathBuf, keep: usize, target: PgTarget) -> Self {
         Self {
             dir,
-            prefix: "qbot".into(),
             keep,
             timeout: Duration::from_secs(15 * 60),
             bin_dir: None,
@@ -163,10 +164,10 @@ pub async fn create_verified_backup(cfg: &BackupConfig) -> Result<VerifiedBackup
             path: cfg.dir.clone(),
             reason: e.to_string(),
         })?;
-    remove_partials(&cfg.dir, &cfg.prefix).await;
+    remove_partials(&cfg.dir).await;
     let stamp = Timestamp::now().strftime("%Y%m%d-%H%M%S").to_string();
-    let target = cfg.dir.join(format!("{}-{stamp}.dump", cfg.prefix));
-    let partial = cfg.dir.join(format!("{}-{stamp}.partial", cfg.prefix));
+    let target = cfg.dir.join(format!("{PREFIX}{stamp}.dump"));
+    let partial = cfg.dir.join(format!("{PREFIX}{stamp}.partial"));
     if target.exists() {
         return Err(BackupError::Exists(target));
     }
@@ -192,14 +193,14 @@ pub async fn create_verified_backup(cfg: &BackupConfig) -> Result<VerifiedBackup
 /// Remove partial files of backups that never finished: a backup stopped with the process (on
 /// shutdown, or a crash) gets no chance to clean up after itself. Only one instance runs (the
 /// database lease), so no other backup is writing one.
-async fn remove_partials(dir: &Path, prefix: &str) {
+async fn remove_partials(dir: &Path) {
     let Ok(mut entries) = tokio::fs::read_dir(dir).await else {
         return;
     };
     while let Ok(Some(entry)) = entries.next_entry().await {
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if name.starts_with(&format!("{prefix}-")) && name.ends_with(".partial") {
+        if name.starts_with(PREFIX) && name.ends_with(".partial") {
             let _ = tokio::fs::remove_file(entry.path()).await;
         }
     }
@@ -253,7 +254,7 @@ async fn dump_and_verify(cfg: &BackupConfig, partial: &Path) -> Result<u64, Back
     Ok(bytes)
 }
 
-fn dumps(dir: &Path, prefix: &str) -> Vec<PathBuf> {
+fn dumps(dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -263,7 +264,7 @@ fn dumps(dir: &Path, prefix: &str) -> Vec<PathBuf> {
         .filter(|p| {
             p.file_name()
                 .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with(&format!("{prefix}-")) && n.ends_with(".dump"))
+                .is_some_and(|n| n.starts_with(PREFIX) && n.ends_with(".dump"))
         })
         .collect();
     // Names carry a sortable UTC stamp, newest last.
@@ -272,8 +273,8 @@ fn dumps(dir: &Path, prefix: &str) -> Vec<PathBuf> {
 }
 
 /// Delete all but the newest `keep` dumps. Returns how many were removed.
-pub fn rotate_backups(dir: &Path, prefix: &str, keep: usize) -> usize {
-    let all = dumps(dir, prefix);
+pub fn rotate_backups(dir: &Path, keep: usize) -> usize {
+    let all = dumps(dir);
     let surplus = all.len().saturating_sub(keep.max(1));
     all.into_iter()
         .take(surplus)
@@ -282,8 +283,8 @@ pub fn rotate_backups(dir: &Path, prefix: &str, keep: usize) -> usize {
 }
 
 /// How long ago the newest dump was written, or `None` if there is none.
-pub fn newest_backup_age(dir: &Path, prefix: &str) -> Option<Duration> {
-    let newest = dumps(dir, prefix).pop()?;
+pub fn newest_backup_age(dir: &Path) -> Option<Duration> {
+    let newest = dumps(dir).pop()?;
     let modified = std::fs::metadata(newest).ok()?.modified().ok()?;
     std::time::SystemTime::now().duration_since(modified).ok()
 }

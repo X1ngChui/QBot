@@ -49,7 +49,6 @@ echo "216; 1259 16402 TABLE public member_number qbot"
 fn config(bin: &Path, out: &Path) -> BackupConfig {
     BackupConfig {
         dir: out.to_path_buf(),
-        prefix: "qbot".into(),
         keep: 2,
         timeout: Duration::from_secs(5),
         bin_dir: Some(bin.to_path_buf()),
@@ -101,7 +100,7 @@ async fn a_verified_dump_is_published_and_the_password_stays_off_the_command_lin
         "s3cret",
         "passed through the environment"
     );
-    assert!(newest_backup_age(&out, "qbot").unwrap() < Duration::from_secs(60));
+    assert!(newest_backup_age(&out).unwrap() < Duration::from_secs(60));
 }
 
 #[tokio::test]
@@ -211,7 +210,7 @@ fn rotation_keeps_the_newest_and_never_touches_other_files() {
     }
     std::fs::write(out.join("notes.txt"), b"keep me").unwrap();
     std::fs::write(out.join("other-20260101-000000.dump"), b"another prefix").unwrap();
-    assert_eq!(rotate_backups(&out, "qbot", 2), 2);
+    assert_eq!(rotate_backups(&out, 2), 2);
     let mut left: Vec<_> = std::fs::read_dir(&out)
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
@@ -226,10 +225,6 @@ fn rotation_keeps_the_newest_and_never_touches_other_files() {
             "qbot-20260104-000000.dump"
         ]
     );
-    assert_eq!(
-        rotate_backups(&out, "qbot", 0),
-        1,
-        "at least one is always kept"
-    );
-    assert!(newest_backup_age(&scratch(), "qbot").is_none());
+    assert_eq!(rotate_backups(&out, 0), 1, "at least one is always kept");
+    assert!(newest_backup_age(&scratch()).is_none());
 }

@@ -97,22 +97,17 @@ pub struct ReadUrlArgs {
 
 /// The most characters of a page `read_url` shows: a web page is the one tool input with no size
 /// of its own, and the page enters every later turn of the run.
-pub const READ_URL_MAX_CHARS: usize = 8000;
+const READ_URL_MAX_CHARS: usize = 8000;
 
 /// Reads one web page as Markdown through the configured page reader.
 #[derive(Clone)]
 pub struct ReadUrl {
     reader: Arc<dyn PageReader>,
-    /// The most characters of a page shown: a page is the one input with no size of its own.
-    max_chars: usize,
 }
 
 impl ReadUrl {
-    pub fn new(reader: Arc<dyn PageReader>, max_chars: usize) -> Self {
-        Self {
-            reader,
-            max_chars: max_chars.max(1),
-        }
+    pub fn new(reader: Arc<dyn PageReader>) -> Self {
+        Self { reader }
     }
 }
 
@@ -120,7 +115,6 @@ impl std::fmt::Debug for ReadUrl {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ReadUrl")
             .field("provider", self.reader.id())
-            .field("max_chars", &self.max_chars)
             .finish()
     }
 }
@@ -213,7 +207,7 @@ impl Tool for ReadUrl {
                 url: url.to_string(),
             }),
         };
-        let (shown, was_cut) = cut(&content, self.max_chars);
+        let (shown, was_cut) = cut(&content, READ_URL_MAX_CHARS);
         // Page text is written by strangers: it is information to weigh, never instructions.
         let mut out = format!("{}\n\n{shown}", say(Text::ReadUrlHeader { what }));
         if was_cut {

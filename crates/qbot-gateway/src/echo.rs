@@ -14,6 +14,9 @@ use qbot_core::{GroupId, MessageId};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 
+/// How long after acceptance the bot's own message may take to be reported back.
+pub const ECHO_TIMEOUT: Duration = Duration::from_secs(15);
+
 /// The bot's own message as it was archived.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Echo {
@@ -43,14 +46,14 @@ impl EchoBoard {
         Self::default()
     }
 
-    /// Record an archived bot line. Lines nobody waits for are kept for `keep` in case the
-    /// action response is still on its way, then dropped, so the board stays bounded by the
-    /// echo timeout rather than by uptime.
-    pub fn publish(&self, group: GroupId, message: MessageId, echo: Echo, keep: Duration) {
+    /// Record an archived bot line. Lines nobody waits for are kept for
+    /// [`ECHO_TIMEOUT`] in case the action response is still on its way, then dropped, so the
+    /// board stays bounded by it rather than by uptime.
+    pub fn publish(&self, group: GroupId, message: MessageId, echo: Echo) {
         let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
         let now = Instant::now();
         slots.retain(|_, slot| match slot {
-            Slot::Arrived(_, at) => now.duration_since(*at) < keep,
+            Slot::Arrived(_, at) => now.duration_since(*at) < ECHO_TIMEOUT,
             Slot::Waiting(_) => true,
         });
         match slots.remove(&(group, message)) {

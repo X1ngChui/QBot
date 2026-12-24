@@ -186,7 +186,7 @@ fn tavily_reader() -> Arc<TavilySearch> {
     ))
 }
 
-async fn read_live(url: &str, question: Option<&str>, max_chars: usize) -> String {
+async fn read_live(url: &str, question: Option<&str>) -> String {
     use qbot_tools::{ReadUrl, ReadUrlArgs};
     let trigger = Trigger::Addressed {
         message: MessageId::new(1).unwrap(),
@@ -202,7 +202,7 @@ async fn read_live(url: &str, question: Option<&str>, max_chars: usize) -> Strin
         clock: &clock,
         renderer: &qbot_llm::PlainRenderer,
     };
-    let out = ReadUrl::new(tavily_reader(), max_chars)
+    let out = ReadUrl::new(tavily_reader())
         .call(
             &cx,
             ReadUrlArgs {
@@ -228,7 +228,7 @@ async fn read_live(url: &str, question: Option<&str>, max_chars: usize) -> Strin
 #[ignore = "calls paid provider APIs"]
 async fn a_long_article_is_read_whole_with_structure_or_by_question() {
     let url = "https://en.wikipedia.org/wiki/Rust_(programming_language)";
-    let whole = read_live(url, None, 8000).await;
+    let whole = read_live(url, None).await;
     assert!(
         whole.contains(", as Markdown:"),
         "the page under its address"
@@ -249,7 +249,6 @@ async fn a_long_article_is_read_whole_with_structure_or_by_question() {
     let asked = read_live(
         url,
         Some("Who created Rust, and at which company did it start?"),
-        8000,
     )
     .await;
     assert!(asked.contains("Graydon"), "the relevant passage comes back");
@@ -262,7 +261,6 @@ async fn a_chinese_page_and_a_pdf_can_be_read() {
     let zh = read_live(
         "https://zh.wikipedia.org/wiki/%E8%A5%BF%E6%B9%96",
         Some("\u{897f}\u{6e56}\u{4f4d}\u{4e8e}\u{54ea}\u{4e2a}\u{57ce}\u{5e02}"),
-        8000,
     )
     .await;
     assert!(
@@ -273,7 +271,6 @@ async fn a_chinese_page_and_a_pdf_can_be_read() {
     let pdf = read_live(
         "https://arxiv.org/pdf/1706.03762",
         Some("What BLEU score does the big Transformer reach on English-to-German translation?"),
-        8000,
     )
     .await;
     assert!(pdf.contains("28.4"), "the number from the paper's text");
@@ -282,7 +279,7 @@ async fn a_chinese_page_and_a_pdf_can_be_read() {
 #[tokio::test]
 #[ignore = "calls paid provider APIs"]
 async fn an_unreachable_page_is_reported_as_a_readable_answer() {
-    let text = read_live("https://qbot-no-such-host.invalid/page", None, 8000).await;
+    let text = read_live("https://qbot-no-such-host.invalid/page", None).await;
     assert!(
         text.starts_with("could not read") || text.contains("no readable text"),
         "{text}"

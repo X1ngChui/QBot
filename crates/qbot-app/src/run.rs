@@ -386,12 +386,7 @@ pub async fn run(loaded: Loaded, options: Options) -> Result<(), RunError> {
         );
         tools
             .with(qbot_tools::WebSearchTool::new(search.clone()))
-            .and_then(|set| {
-                set.with(qbot_tools::ReadUrl::new(
-                    search,
-                    qbot_tools::READ_URL_MAX_CHARS,
-                ))
-            })
+            .and_then(|set| set.with(qbot_tools::ReadUrl::new(search)))
             .map_err(|e| RunError::Tools(e.to_string()))?
     } else {
         tracing::info!("web search and page reading are off (providers.search.enabled = false)");
@@ -525,8 +520,8 @@ pub async fn run(loaded: Loaded, options: Options) -> Result<(), RunError> {
     let pipeline = Arc::new(
         Pipeline::new(
             PipelineConfig {
+                bot,
                 spontaneous_chance: config.replies.spontaneous_chance,
-                ..PipelineConfig::new(bot)
             },
             Arc::new(archive),
             commands,
@@ -551,7 +546,6 @@ pub async fn run(loaded: Loaded, options: Options) -> Result<(), RunError> {
         bridge,
         bot,
         access_token,
-        path: qbot_gateway::server::PATH.into(),
         cancel: stop.clone(),
     };
     let listener = TcpListener::bind(listen)

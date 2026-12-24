@@ -26,7 +26,7 @@ pub use tasks::{
     ScheduleRepeatingTask, ScheduleTask, TaskRef, UpdateArgs, UpdateScheduledTask,
 };
 pub use typst::{Diagnostic, SendTypst, SendTypstArgs, TypesetError, Typesetter};
-pub use web::{READ_URL_MAX_CHARS, ReadUrl, ReadUrlArgs, WebSearchArgs, WebSearchTool};
+pub use web::{ReadUrl, ReadUrlArgs, WebSearchArgs, WebSearchTool};
 
 /// Deployment settings of the standard tools.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

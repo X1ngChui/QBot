@@ -145,7 +145,7 @@ impl Operations {
             ));
         };
         let made = create_verified_backup(cfg).await.map_err(failed)?;
-        let removed = rotate_backups(&cfg.dir, &cfg.prefix, cfg.keep);
+        let removed = rotate_backups(&cfg.dir, cfg.keep);
         tracing::info!(path = %made.path.display(), bytes = made.bytes, rotated_out = removed, "backup verified");
         Ok(())
     }
@@ -210,7 +210,7 @@ impl Operations {
             .cfg
             .backup
             .as_ref()
-            .and_then(|b| newest_backup_age(&b.dir, &b.prefix));
+            .and_then(|b| newest_backup_age(&b.dir));
         let text = render_report(&self.locales, &date, &data, backups_on, age);
         let mut errors = Vec::new();
         for owner in &self.cfg.owners {

@@ -91,13 +91,7 @@ fn a_message_lists_its_pictures_and_clips_by_position() {
     let Frame::Message(m) = parse_frame(&raw.to_string()) else {
         panic!()
     };
-    let items = items_for(
-        &m,
-        &qbot_gateway::render::RenderContext {
-            bot: qbot_core::AccountId::new(100).unwrap(),
-            forward_max_lines: 30,
-        },
-    );
+    let items = items_for(&m);
     let summary: Vec<_> = items
         .iter()
         .map(|i| {

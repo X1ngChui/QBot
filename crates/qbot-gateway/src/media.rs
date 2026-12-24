@@ -13,20 +13,20 @@ use qbot_media::{FetchError, Fetcher, MediaItem, MediaRef};
 use serde_json::{Value, json};
 
 use crate::bridge::Bridge;
-use crate::render::{Forwards, RenderContext};
+use crate::render::Forwards;
 use crate::wire::{GroupMessage, Segment};
 
 /// The pictures, stickers and clips of a message, each with its position among the markers of
 /// its kind in the rendered line. The walk mirrors [`render`](crate::render::render) exactly,
 /// including the messages of forwarded records, and of records inside them, that are shown
 /// (the same [`Forwards`] plan), so positions always match.
-pub fn items_for(message: &GroupMessage, ctx: &RenderContext) -> Vec<MediaItem> {
+pub fn items_for(message: &GroupMessage) -> Vec<MediaItem> {
     let mut walk = Walk {
         images: 0,
         stickers: 0,
         clips: 0,
         items: Vec::new(),
-        forwards: Forwards::new(ctx.forward_max_lines),
+        forwards: Forwards::new(),
     };
     walk.collect(&message.segments, false);
     walk.items

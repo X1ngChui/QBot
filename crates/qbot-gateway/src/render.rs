@@ -41,25 +41,15 @@ pub const FORWARD_MAX_DEPTH: usize = 3;
 /// eight); each further one is shown only as its marker.
 pub const FORWARD_MAX_NESTED: usize = 8;
 
-/// What rendering needs besides the segments.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RenderContext {
-    pub bot: AccountId,
-    /// Messages of forwarded records shown in the line, every level together; the rest are
-    /// counted. A record can hold hundreds of messages, and all of them would enter every prompt
-    /// that shows the line.
-    pub forward_max_lines: usize,
-}
-
-/// Archive text for a message. A mention of the bot is `[at:bot]`; a mention of anyone else is
+/// Archive text for a message to `bot`. A mention of the bot is `[at:bot]`; a mention of anyone else is
 /// written `[at:ACCOUNT]` and rewritten to the member number by the archive (see
 /// [`mentioned`]). A forwarded record is shown under its marker, one indented line per message;
 /// a record inside it is numbered where it appears (`[forward:N #K]`) and shown after it under
 /// its own heading (`[forward:#K depth D]`), breadth first ([`Forwards`]).
-pub fn render(segments: &[Segment], ctx: &RenderContext) -> String {
+pub fn render(segments: &[Segment], bot: AccountId) -> String {
     let mut out = String::new();
-    let mut forwards = Forwards::new(ctx.forward_max_lines);
-    render_into(&mut out, segments, ctx, false, &mut forwards);
+    let mut forwards = Forwards::new();
+    render_into(&mut out, segments, bot, false, &mut forwards);
     out.trim().to_owned()
 }
 
@@ -89,9 +79,9 @@ pub(crate) struct Forwards {
 }
 
 impl Forwards {
-    pub(crate) fn new(budget: usize) -> Self {
+    pub(crate) fn new() -> Self {
         Self {
-            budget,
+            budget: FORWARD_MAX_LINES,
             nested: 0,
             by_id: HashMap::new(),
             numbers: HashMap::new(),
@@ -171,7 +161,7 @@ fn sender_name(raw: &str) -> String {
 fn render_into(
     out: &mut String,
     segments: &[Segment],
-    ctx: &RenderContext,
+    bot: AccountId,
     nested: bool,
     forwards: &mut Forwards,
 ) {
@@ -196,9 +186,7 @@ fn render_into(
             Segment::Text(_) | Segment::Markdown(_) => {}
             Segment::At(Mention::All) => out.push_str("[at:all]"),
             Segment::At(Mention::Account(_)) if nested => out.push_str("@someone"),
-            Segment::At(Mention::Account(account)) if *account == ctx.bot => {
-                out.push_str("[at:bot]")
-            }
+            Segment::At(Mention::Account(account)) if *account == bot => out.push_str("[at:bot]"),
             Segment::At(Mention::Account(account)) => {
                 out.push_str(&format!("[at:{}]", account.get()))
             }
@@ -269,7 +257,7 @@ fn render_into(
                     }
                     for node in record.nodes {
                         let mut line = String::new();
-                        render_into(&mut line, &node.segments, ctx, true, forwards);
+                        render_into(&mut line, &node.segments, bot, true, forwards);
                         let line = line.replace(['\n', '\r'], " ");
                         let line = line.trim();
                         let gap = if line.is_empty() { "" } else { " " };

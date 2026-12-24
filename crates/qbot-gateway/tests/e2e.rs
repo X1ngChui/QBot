@@ -222,8 +222,6 @@ async fn rig_full(script: Vec<Step>, echo: Duration, spontaneous_chance: f64) ->
         PipelineConfig {
             bot: AccountId::new(BOT).unwrap(),
             spontaneous_chance,
-            echo_keep: echo,
-            forward_max_lines: 30,
         },
         intake.clone(),
         commands.clone(),
@@ -237,7 +235,6 @@ async fn rig_full(script: Vec<Step>, echo: Duration, spontaneous_chance: f64) ->
         bridge,
         bot: AccountId::new(BOT).unwrap(),
         access_token: Some("sesame".into()),
-        path: "/onebot/v11/ws".into(),
         cancel: cancel.clone(),
     };
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

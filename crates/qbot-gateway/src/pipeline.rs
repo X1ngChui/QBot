@@ -16,7 +16,6 @@ use qbot_store::MediaRefRow;
 
 use crate::echo::{Echo, EchoBoard};
 use crate::intake::{Incoming, Intake, Stored};
-use crate::render::RenderContext;
 use crate::trigger::{self, Nicknames};
 use crate::wire::{Frame, GroupMessage, GroupNotice, Mention, NoticeKind, Segment};
 use crate::{notice, render};
@@ -49,22 +48,6 @@ pub struct PipelineConfig {
     /// Chance, from 0 to 1, that a member's message that did not trigger the bot starts a
     /// spontaneous run.
     pub spontaneous_chance: f64,
-    /// How long an unclaimed echo is kept; the delivery's echo timeout.
-    pub echo_keep: Duration,
-    /// Messages of a forwarded record shown in its line.
-    pub forward_max_lines: usize,
-}
-
-impl PipelineConfig {
-    /// The settings for `bot`: an echo is kept as long as a delivery waits for one.
-    pub fn new(bot: AccountId) -> Self {
-        Self {
-            bot,
-            spontaneous_chance: 0.0,
-            echo_keep: crate::delivery::DeliveryTimeouts::default().echo,
-            forward_max_lines: crate::render::FORWARD_MAX_LINES,
-        }
-    }
 }
 
 #[derive(Clone)]
@@ -153,11 +136,7 @@ impl Pipeline {
             );
             return;
         }
-        let ctx = RenderContext {
-            bot: self.cfg.bot,
-            forward_max_lines: self.cfg.forward_max_lines,
-        };
-        let Some((incoming, items)) = archive_form(&m, &ctx) else {
+        let Some((incoming, items)) = archive_form(&m, self.cfg.bot) else {
             return;
         };
         let (line, ordinal) = match self.intake.append(incoming).await {
@@ -176,12 +155,8 @@ impl Pipeline {
             }
         };
         if m.from_bot {
-            self.echoes.publish(
-                m.group,
-                m.message,
-                Echo { line, ordinal },
-                self.cfg.echo_keep,
-            );
+            self.echoes
+                .publish(m.group, m.message, Echo { line, ordinal });
             return;
         }
 
@@ -463,12 +438,12 @@ async fn settled(media: Option<&MediaHook>, stop: &CancellationToken, group: Gro
 /// What a message is archived as: its line, and the media work it carries (each picture, sticker
 /// and clip with its reference and its position in the line). `None` when the message renders to
 /// nothing.
-fn archive_form(m: &GroupMessage, ctx: &RenderContext) -> Option<(Incoming, Vec<MediaItem>)> {
-    let text = render::render(&m.segments, ctx);
+fn archive_form(m: &GroupMessage, bot: AccountId) -> Option<(Incoming, Vec<MediaItem>)> {
+    let text = render::render(&m.segments, bot);
     if text.is_empty() {
         return None;
     }
-    let items = crate::media::items_for(m, ctx);
+    let items = crate::media::items_for(m);
     let incoming = Incoming {
         group: m.group,
         message: m.message,
@@ -477,7 +452,7 @@ fn archive_form(m: &GroupMessage, ctx: &RenderContext) -> Option<(Incoming, Vec<
         at: m.at,
         text,
         sender_name: m.sender_name.clone(),
-        mentions: render::mentioned(&m.segments, ctx.bot),
+        mentions: render::mentioned(&m.segments, bot),
         media: items
             .iter()
             .map(|item| MediaRefRow {

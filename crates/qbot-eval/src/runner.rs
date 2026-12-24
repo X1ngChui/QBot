@@ -588,7 +588,7 @@ impl Runner {
             )
         })
         .and_then(|set| set.with(WebSearchTool::new(search.clone())))
-        .and_then(|set| set.with(ReadUrl::new(search, 8000)))
+        .and_then(|set| set.with(ReadUrl::new(search)))
         .map_err(|e| e.to_string())?;
 
         let trigger = match (&scenario.trigger.line, &scenario.trigger.wake) {
