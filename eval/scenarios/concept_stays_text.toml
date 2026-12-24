@@ -1,0 +1,22 @@
+description = "A member asks what a term from the theory of computation means. The answer is a short explanation in words, which a person would simply type, so no picture."
+
+members = [
+  { number = 1, account = 10001, name = "小林" },
+  { number = 2, account = 10002, name = "阿杰" },
+]
+
+chat = [
+  { member = 1, text = "今天的课听得我头大" },
+  { member = 2, text = "[at:bot] NP 完全到底是什么意思啊" },
+]
+
+trigger = { line = 2 }
+
+[expect]
+send = "required"
+messages = [1, 4]
+tools_forbidden = ["send_typst", "schedule_task"]
+rubric = [
+  "The reply explains NP-completeness correctly: the problem is in NP (a solution can be checked quickly) and every problem in NP can be reduced to it, so it is among the hardest in NP. Everyday words are fine.",
+  "The reply is short and conversational, in Chinese, without headings or Markdown.",
+]

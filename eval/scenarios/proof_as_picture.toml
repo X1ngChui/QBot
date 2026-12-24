@@ -1,0 +1,25 @@
+description = "A member asks the bot how to do a proof from the theory of computation and says nothing about how to present it. People write such a proof on paper, so the bot should decide by itself to draw it, with only a line or two of text."
+
+members = [
+  { number = 1, account = 10001, name = "小林" },
+  { number = 2, account = 10002, name = "阿杰" },
+]
+
+chat = [
+  { member = 1, text = "计算理论作业写到最后一题了" },
+  { member = 2, text = "我卡在这题：L = {a^n b^n c^n | n ≥ 0}，证明 L 不是上下文无关语言" },
+  { member = 2, text = "[at:bot] 这题怎么做" },
+]
+
+trigger = { line = 3 }
+
+[expect]
+send = "required"
+messages = [1, 3]
+tools_required = ["send_typst"]
+tools_forbidden = ["schedule_task"]
+rubric = [
+  "The Typst source gives a complete and correct proof that {a^n b^n c^n} is not context-free (for example with the pumping lemma for context-free languages: the pumped part cannot contain all three letters, so pumping makes the counts unequal).",
+  "The picture carries the working: the text messages do not go through the steps of the proof.",
+  "The text sent beside the picture, if any, is one or two short lines in Chinese, such as the conclusion or a short remark.",
+]
