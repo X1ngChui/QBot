@@ -70,12 +70,7 @@ struct Inner {
     accounts: BTreeSet<AccountId>,
     /// `(group, lower account, higher account)`.
     links: BTreeSet<(GroupId, AccountId, AccountId)>,
-    invitations: Vec<InvitationRow>,
-}
-
-struct InvitationRow {
-    invitation: Invitation,
-    confirmed_by: Option<MessageId>,
+    invitations: Vec<Invitation>,
 }
 
 pub struct MemoryIdentityStore {
@@ -207,10 +202,8 @@ impl IdentityStore for MemoryIdentityStore {
             return Err(LinkError::AlreadyLinked.into());
         }
         for row in &mut inner.invitations {
-            if row.invitation.state == InvitationState::Pending
-                && row.invitation.is_expired(now, ttl)
-            {
-                row.invitation.state = InvitationState::Expired;
+            if row.state == InvitationState::Pending && row.is_expired(now, ttl) {
+                row.state = InvitationState::Expired;
             }
         }
         let involves = |i: &Invitation| {
@@ -220,7 +213,7 @@ impl IdentityStore for MemoryIdentityStore {
                     .iter()
                     .any(|a| *a == initiator || *a == target)
         };
-        if inner.invitations.iter().any(|r| involves(&r.invitation)) {
+        if inner.invitations.iter().any(involves) {
             return Err(LinkError::Busy.into());
         }
         let invitation = Invitation {
@@ -233,10 +226,7 @@ impl IdentityStore for MemoryIdentityStore {
             target_linked: inner.linked(group, target),
             state: InvitationState::Pending,
         };
-        inner.invitations.push(InvitationRow {
-            invitation: invitation.clone(),
-            confirmed_by: None,
-        });
+        inner.invitations.push(invitation.clone());
         Ok(invitation)
     }
 
@@ -244,30 +234,21 @@ impl IdentityStore for MemoryIdentityStore {
         &self,
         group: GroupId,
         confirming: AccountId,
-        message: MessageId,
+        _message: MessageId,
         now: UnixMillis,
     ) -> Result<LinkOutcome, IdentityError> {
         let ttl = self.policy.invitation_ttl;
         let mut inner = self.lock();
-        // Replaying the confirming message is a no-op.
-        if inner.invitations.iter().any(|r| {
-            r.invitation.group == group
-                && r.invitation.state == InvitationState::Applied
-                && r.confirmed_by == Some(message)
-                && r.invitation.target == confirming
-        }) {
-            return Ok(LinkOutcome::AlreadyLinked);
-        }
         let index = inner
             .invitations
             .iter()
             .position(|r| {
-                r.invitation.group == group
-                    && r.invitation.state == InvitationState::Pending
-                    && [r.invitation.initiator, r.invitation.target].contains(&confirming)
+                r.group == group
+                    && r.state == InvitationState::Pending
+                    && [r.initiator, r.target].contains(&confirming)
             })
             .ok_or(LinkError::NoInvitation)?;
-        let invitation = inner.invitations[index].invitation.clone();
+        let invitation = inner.invitations[index].clone();
         let (now_initiator, now_target) = (
             inner.linked(group, invitation.initiator),
             inner.linked(group, invitation.target),
@@ -275,7 +256,7 @@ impl IdentityStore for MemoryIdentityStore {
         match invitation.check_confirm(confirming, now, ttl, &now_initiator, &now_target) {
             Ok(()) => {}
             Err(error @ (LinkError::Expired | LinkError::Stale)) => {
-                inner.invitations[index].invitation.state = if error == LinkError::Expired {
+                inner.invitations[index].state = if error == LinkError::Expired {
                     InvitationState::Expired
                 } else {
                     InvitationState::Cancelled
@@ -285,9 +266,7 @@ impl IdentityStore for MemoryIdentityStore {
             Err(error) => return Err(error.into()),
         }
         let outcome = inner.link(group, invitation.initiator, invitation.target);
-        let row = &mut inner.invitations[index];
-        row.invitation.state = InvitationState::Applied;
-        row.confirmed_by = Some(message);
+        inner.invitations[index].state = InvitationState::Applied;
         Ok(outcome)
     }
 
@@ -298,13 +277,13 @@ impl IdentityStore for MemoryIdentityStore {
     ) -> Result<bool, IdentityError> {
         let mut inner = self.lock();
         let Some(row) = inner.invitations.iter_mut().find(|r| {
-            r.invitation.group == group
-                && r.invitation.state == InvitationState::Pending
-                && [r.invitation.initiator, r.invitation.target].contains(&account)
+            r.group == group
+                && r.state == InvitationState::Pending
+                && [r.initiator, r.target].contains(&account)
         }) else {
             return Ok(false);
         };
-        row.invitation.state = InvitationState::Cancelled;
+        row.state = InvitationState::Cancelled;
         Ok(true)
     }
 }

@@ -176,14 +176,9 @@ async fn invitations(store: &dyn IdentityStore) {
         "linked in the group it was confirmed in only"
     );
     assert_eq!(
-        store.confirm(g, b, msg(9), at(111)).await.unwrap(),
-        LinkOutcome::AlreadyLinked,
-        "replaying the confirming message is a no-op"
-    );
-    assert_eq!(
         store.confirm(g, b, msg(21), at(112)).await.unwrap_err(),
         IdentityError::Link(LinkError::NoInvitation),
-        "a different message finds nothing pending"
+        "a confirmed invitation is no longer pending"
     );
     assert_eq!(
         store.invite(g, a, b, msg(30), at(200)).await.unwrap_err(),

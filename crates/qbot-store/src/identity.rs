@@ -281,18 +281,6 @@ impl IdentityStore for PgIdentityStore {
     ) -> Result<LinkOutcome, IdentityError> {
         let mut tx = self.begin_linking(group).await?;
 
-        // Replaying the confirming message is a no-op.
-        let replay = sqlx::query("SELECT 1 FROM link_invitation WHERE group_id = $1 AND state = 'applied' AND confirmed_by = $2 AND target = $3")
-            .bind(group.get())
-            .bind(message.get())
-            .bind(confirming.get())
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(backend)?;
-        if replay.is_some() {
-            return Ok(LinkOutcome::AlreadyLinked);
-        }
-
         let row = sqlx::query(
             "SELECT invitation_id, initiator, target, created_by, created_ms, initiator_linked, target_linked FROM link_invitation \
              WHERE group_id = $1 AND state = 'pending' AND (initiator = $2 OR target = $2)",
