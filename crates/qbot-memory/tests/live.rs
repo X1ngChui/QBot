@@ -87,10 +87,7 @@ async fn read(reader: &BatchReader, lines: &[SliceLine], background: &Background
     };
     let prefix = reader.prefix(&stretch);
     let planned = reader.episodes(&prefix, &stretch).await.unwrap();
-    eprintln!(
-        "[batch] model={} attempts={} usage={:?}",
-        planned.model, planned.attempts, planned.usage
-    );
+    eprintln!("[batch] model={}", planned.model);
     let mut findings = Findings::default();
     for (i, episode) in planned.value.iter().enumerate() {
         eprintln!(
@@ -106,8 +103,8 @@ async fn read(reader: &BatchReader, lines: &[SliceLine], background: &Background
             .await
             .unwrap();
         eprintln!(
-            "[batch] attempts={} usage={:?} findings={:#?} dropped={:?}",
-            found.attempts, found.usage, found.value.findings, found.value.dropped
+            "[batch] findings={:#?} dropped={:?}",
+            found.value.findings, found.value.dropped
         );
         findings.references.extend(found.value.findings.references);
         findings.statements.extend(found.value.findings.statements);
@@ -203,10 +200,7 @@ async fn decide(
             zone: &background.zone,
         };
         let answer = reader.decide(&read.prefix, &case).await.unwrap();
-        eprintln!(
-            "[batch] decide member {account:?}: attempts={} {:#?}",
-            answer.attempts, answer.value
-        );
+        eprintln!("[batch] decide member {account:?}: {:#?}", answer.value);
         out.insert(account, (candidates, answer.value));
     }
     out

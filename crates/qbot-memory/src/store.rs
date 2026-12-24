@@ -92,14 +92,6 @@ pub trait EpisodeStore: Send + Sync {
     /// The group's conversation as a clock for salience: every episode's end and participants.
     async fn activity(&self, group: GroupId) -> Result<Activity, MemoryError>;
 
-    /// Episodes of the group lying wholly inside the ordinal range, in order.
-    async fn within(
-        &self,
-        group: GroupId,
-        first_ordinal: u64,
-        last_ordinal: u64,
-    ) -> Result<Vec<Episode>, MemoryError>;
-
     /// Episodes of the group whose last line lies in the ordinal range (they may begin before
     /// it), in order.
     async fn ending_within(

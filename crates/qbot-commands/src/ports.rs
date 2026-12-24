@@ -1,6 +1,7 @@
 //! What commands need beyond the identity store and the task service.
 
 use async_trait::async_trait;
+use qbot_agent::GroupPolicy as _;
 use qbot_context::Item;
 use qbot_core::{AccountId, GroupId, RunId, UnixMillis};
 use qbot_store::{
@@ -94,7 +95,7 @@ impl PgGroupAdmin {
 #[async_trait]
 impl GroupAdmin for PgGroupAdmin {
     async fn is_muted(&self, group: GroupId) -> Result<bool, AdminError> {
-        self.admin.is_muted(group).await.map_err(admin)
+        self.policy.is_muted(group).await.map_err(admin)
     }
 
     async fn set_muted(&self, group: GroupId, muted: bool) -> Result<(), AdminError> {

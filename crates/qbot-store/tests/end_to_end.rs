@@ -102,9 +102,10 @@ impl ContextSource for PgContext {
     async fn open(&self, group: GroupId, trigger: &Trigger) -> Result<OpenedContext, EnvError> {
         let (window, cursor) = self
             .archive
-            .recent(group, 50)
+            .lines_from(group, 1)
             .await
             .map_err(|e| EnvError(e.to_string()))?;
+        let window = window.into_iter().map(|(_, line)| line).collect();
         let instruction = |role, text: &str| Instruction {
             role,
             text: text.into(),
@@ -331,7 +332,7 @@ async fn a_run_is_recorded_completely_on_postgres() {
     assert_eq!(report.end, RunEnd::Delivered);
 
     // The echo of the bot's own message is in the archive.
-    let (lines, _) = s.archive.recent(group(), 10).await.unwrap();
+    let lines = all_lines(&s.archive, group()).await;
     assert_eq!(lines.len(), 2);
     assert!(matches!(lines[1].speaker, Speaker::Bot) && lines[1].text == "hello back");
 

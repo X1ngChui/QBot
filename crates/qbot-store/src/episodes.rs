@@ -453,24 +453,6 @@ impl EpisodeStore for PgMemoryStore {
         row.as_ref().map(to_episode).transpose()
     }
 
-    async fn within(
-        &self,
-        group: GroupId,
-        first_ordinal: u64,
-        last_ordinal: u64,
-    ) -> Result<Vec<Episode>, MemoryError> {
-        let rows = sqlx::query(&format!(
-            "SELECT {EPISODE_COLS} FROM episode e WHERE e.group_id = $1 AND e.first_ordinal >= $2 AND e.last_ordinal <= $3 ORDER BY e.first_ordinal"
-        ))
-        .bind(group.get())
-        .bind(i64_of(first_ordinal)?)
-        .bind(i64_of(last_ordinal)?)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(backend)?;
-        rows.iter().map(to_episode).collect()
-    }
-
     async fn ending_within(
         &self,
         group: GroupId,

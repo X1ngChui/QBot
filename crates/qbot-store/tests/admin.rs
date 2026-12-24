@@ -5,7 +5,7 @@ mod common;
 use std::time::Duration;
 
 use common::*;
-use qbot_agent::{RunLog, RunSummary, Trigger};
+use qbot_agent::{GroupPolicy, RunLog, RunSummary, Trigger};
 use qbot_context::RunEnd;
 use qbot_core::{AccountId, GroupId, MessageId, UnixMillis};
 use qbot_llm::{CallKind, Purpose, Usage};
@@ -43,9 +43,9 @@ async fn blocks_roster_and_mute_state_are_readable() {
     let archive = PgArchive::new(db.pool().clone());
     let g = group(10);
 
-    assert!(!admin.is_muted(g).await.unwrap());
+    assert!(!policy.is_muted(g).await.unwrap());
     policy.set_muted(g, true).await.unwrap();
-    assert!(admin.is_muted(g).await.unwrap());
+    assert!(policy.is_muted(g).await.unwrap());
 
     for (m, who) in [(1, 501), (2, 502), (3, 502), (4, 502), (5, 503)] {
         say(&archive, g, m, who).await;

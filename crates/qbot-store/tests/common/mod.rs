@@ -105,6 +105,15 @@ impl Clock for ManualClock {
 
 pub const T0: i64 = 1_800_000_000_000;
 
+/// The group's archived lines, oldest first.
+pub async fn all_lines(
+    archive: &qbot_store::PgArchive,
+    group: qbot_core::GroupId,
+) -> Vec<qbot_context::ChatLine> {
+    let (lines, _) = archive.lines_from(group, 1).await.unwrap();
+    lines.into_iter().map(|(_, line)| line).collect()
+}
+
 #[macro_export]
 macro_rules! db {
     () => {

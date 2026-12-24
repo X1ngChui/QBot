@@ -60,12 +60,6 @@ pub struct Findings {
     pub statements: Vec<StatementFinding>,
 }
 
-impl Findings {
-    pub fn is_empty(&self) -> bool {
-        self.references.is_empty() && self.statements.is_empty()
-    }
-}
-
 /// How a line uses an expression, as the model may say it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

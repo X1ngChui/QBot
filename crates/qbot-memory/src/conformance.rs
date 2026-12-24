@@ -145,26 +145,9 @@ async fn episodes(store: &dyn EpisodeStore, memories: &dyn MemoryStore) {
     );
     memories.commit(&skip(h, 121, 150, t0)).await.unwrap();
     assert!(
-        store.within(g, 1, 1000).await.unwrap().len() == 4,
+        store.ending_within(g, 1, 1000).await.unwrap().len() == 4,
         "a skipped stretch is no episode"
     );
-
-    // `within` returns episodes wholly inside the range, in order.
-    let within: Vec<_> = store
-        .within(g, 20, 95)
-        .await
-        .unwrap()
-        .iter()
-        .map(|e| e.episode.title.clone())
-        .collect();
-    assert_eq!(
-        within,
-        ["dinner", "holiday"],
-        "a partly covered episode is not wholly inside"
-    );
-    assert_eq!(store.within(g, 1, 120).await.unwrap().len(), 4);
-    assert!(store.within(g, 200, 300).await.unwrap().is_empty());
-    assert!(store.within(group(8999), 1, 1000).await.unwrap().is_empty());
 
     // `ending_within` takes episodes by where they end, however early they begin.
     let ending: Vec<_> = store
@@ -232,7 +215,7 @@ async fn episodes(store: &dyn EpisodeStore, memories: &dyn MemoryStore) {
         "everything is embedded with the model it was stored with"
     );
     let ids = |found: Vec<Episode>| found.into_iter().map(|e| e.id).collect::<Vec<_>>();
-    let mut every = ids(store.within(g, 0, i64::MAX as u64).await.unwrap());
+    let mut every = ids(store.ending_within(g, 0, i64::MAX as u64).await.unwrap());
     every.sort();
     assert_eq!(
         ids(store.unembedded(g, "m2", 2, 100).await.unwrap()),

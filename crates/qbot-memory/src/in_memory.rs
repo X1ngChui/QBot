@@ -337,27 +337,6 @@ impl EpisodeStore for InMemoryStore {
         ))
     }
 
-    async fn within(
-        &self,
-        group: GroupId,
-        first_ordinal: u64,
-        last_ordinal: u64,
-    ) -> Result<Vec<Episode>, MemoryError> {
-        let mut found: Vec<Episode> = self
-            .lock()
-            .episodes
-            .iter()
-            .filter(|(e, _, _)| {
-                e.episode.group == group
-                    && e.episode.first_ordinal >= first_ordinal
-                    && e.episode.last_ordinal <= last_ordinal
-            })
-            .map(|(e, _, _)| e.clone())
-            .collect();
-        found.sort_by_key(|e| e.episode.first_ordinal);
-        Ok(found)
-    }
-
     async fn ending_within(
         &self,
         group: GroupId,

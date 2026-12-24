@@ -11,7 +11,6 @@ jiff.workspace = true
 qbot-context.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
-futures-util.workspace = true
 reqwest.workspace = true
 httpdate.workspace = true
 moka.workspace = true
@@ -25,7 +24,6 @@ tracing.workspace = true
 
 [dev-dependencies]
 png.workspace = true
-proptest.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
 
 [lints]

@@ -180,7 +180,6 @@ link-no_invitation = This account has no pending invitation to confirm in this g
 link-expired = The invitation has expired. Send a new one.
 link-not_target = Only the invited account can confirm the invitation.
 link-stale = The links of an account involved have changed since the invitation was sent. Send a new one.
-link-bot = The bot's own account cannot be linked.
 unlink-not_linked = This account is not linked to any other account in this group.
 unlink-done = This account was unlinked. The other accounts stay linked.
 link-unknown_account = There is no record of account { $account }, so it cannot be linked.

@@ -172,7 +172,6 @@ link-no_invitation = 当前账号在本群没有可确认的邀请。
 link-expired = 邀请已过期，请重新发起。
 link-not_target = 只有受邀账号可以确认邀请。
 link-stale = 发出邀请后，相关账号的关联关系已变化，请重新发起。
-link-bot = 机器人自己的账号不能关联。
 unlink-not_linked = 当前账号在本群没有关联其他账号。
 unlink-done = 已解除当前账号的关联，其余账号保持关联。
 link-unknown_account = 账号 { $account } 暂无记录，无法关联。

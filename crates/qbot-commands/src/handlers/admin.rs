@@ -45,12 +45,9 @@ pub(crate) async fn mute(cx: &Cx<'_>) -> Reply {
 }
 
 /// `/admin`, `/admin add @m`, `/admin remove @m`: the group's delegated admins, who may use
-/// `/mute` and `/block` here. Only bot owners reach this (a delegated admin is refused like any
-/// member), so delegated authority never passes itself on.
+/// `/mute` and `/block` here. Only bot owners reach this (the router refuses a delegated admin like
+/// any member), so delegated authority never passes itself on.
 pub(crate) async fn admin(cx: &Cx<'_>) -> Reply {
-    if !cx.owner {
-        return Err(Msg::OwnerOnly {}.into());
-    }
     let tokens = cx.tokens();
     match (tokens.as_slice(), cx.req.mentions.as_slice()) {
         ([], []) => {

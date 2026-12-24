@@ -129,7 +129,7 @@ async fn a_duplicate_message_stores_nothing_and_consumes_no_number() {
         2,
         "the duplicate's account never got a number"
     );
-    let (lines, _) = archive.recent(g, 10).await.unwrap();
+    let lines = all_lines(&archive, g).await;
     assert_eq!(lines.len(), 2);
     db.drop_db().await;
 }
@@ -196,7 +196,7 @@ async fn messages_sharing_a_message_id_are_both_kept_and_a_replay_is_still_one_l
             .unwrap(),
         Appended::Stored { .. }
     ));
-    let (lines, _) = archive.recent(g, 10).await.unwrap();
+    let lines = all_lines(&archive, g).await;
     let texts: Vec<_> = lines.iter().map(|l| l.text.as_str()).collect();
     assert_eq!(texts, ["first [image]", "second [image]"]);
 
@@ -207,7 +207,7 @@ async fn messages_sharing_a_message_id_are_both_kept_and_a_replay_is_still_one_l
             .await
             .unwrap()
     );
-    let (lines, _) = archive.recent(g, 10).await.unwrap();
+    let lines = all_lines(&archive, g).await;
     let texts: Vec<_> = lines.iter().map(|l| l.text.as_str()).collect();
     assert_eq!(texts, ["first [image:a cat]", "second [image]"]);
     // A lookup by the shared id (a quote, a picture the model opens) takes the newest line.
@@ -280,14 +280,15 @@ async fn since_and_recent_follow_the_cursor_and_isolate_groups() {
         .await
         .unwrap();
 
-    let (recent, cursor) = archive.recent(g, 3).await.unwrap();
-    let texts: Vec<_> = recent.iter().map(|l| l.text.as_str()).collect();
+    let (all, cursor) = archive.lines_from(g, 1).await.unwrap();
+    let recent = &all[all.len() - 3..];
+    let texts: Vec<_> = recent.iter().map(|(_, l)| l.text.as_str()).collect();
     assert_eq!(
         texts,
         ["g line 4", "g line 5", "bot reply"],
         "the last three, oldest first"
     );
-    assert!(matches!(recent[2].speaker, Speaker::Bot));
+    assert!(matches!(recent[2].1.speaker, Speaker::Bot));
 
     assert!(archive.since(g, cursor).await.unwrap().is_empty());
     archive.append(member(g, 7, 601, "new")).await.unwrap();
@@ -386,7 +387,7 @@ async fn a_block_never_removes_lines_or_changes_numbers() {
         .await
         .unwrap();
 
-    let (lines, _) = archive.recent(g, 10).await.unwrap();
+    let lines = all_lines(&archive, g).await;
     assert_eq!(lines.len(), 3, "a block never removes lines");
     let numbers: Vec<u32> = lines.iter().map(number_of).collect();
     assert_eq!(numbers, [1, 1, 2]);
@@ -401,9 +402,10 @@ async fn mentions_get_member_numbers_and_the_marker_is_rewritten() {
     archive.append(member(g, 1, 501, "hi")).await.unwrap();
     let mentioned = [AccountId::new(777).unwrap(), AccountId::new(501).unwrap()];
     let Appended::Stored { line, .. } = archive
-        .append_with_mentions(
+        .append_line(
             member(g, 2, 502, "[at:777] and [at:501] and [at:bot]"),
             &mentioned,
+            &[],
         )
         .await
         .unwrap()
@@ -422,9 +424,10 @@ async fn mentions_get_member_numbers_and_the_marker_is_rewritten() {
     assert_eq!(number_of(&later), 2);
     // A duplicate does not consume numbers.
     let dup = archive
-        .append_with_mentions(
+        .append_line(
             member(g, 2, 502, "[at:888]"),
             &[AccountId::new(888).unwrap()],
+            &[],
         )
         .await
         .unwrap();
@@ -573,7 +576,7 @@ async fn a_stored_line_can_be_rewritten_under_a_lock() {
             .unwrap(),
         "unknown line"
     );
-    let (lines, _) = archive.recent(g, 5).await.unwrap();
+    let lines = all_lines(&archive, g).await;
     assert_eq!(lines[0].text, "look [image:a cat] and [voice:hello]");
 }
 
@@ -704,7 +707,7 @@ async fn a_recall_removes_what_the_line_said_and_its_media_but_keeps_its_place()
         "a second recall changes nothing"
     );
 
-    let (lines, _) = archive.recent(g, 10).await.unwrap();
+    let lines = all_lines(&archive, g).await;
     let texts: Vec<_> = lines.iter().map(|l| l.text.as_str()).collect();
     assert_eq!(texts, ["[recalled]", "noted"]);
     assert_eq!(number_of(&lines[0]), 1, "its author and number stay");

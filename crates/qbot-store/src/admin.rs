@@ -123,14 +123,6 @@ impl PgAdmin {
         Self { pool, clock }
     }
 
-    pub async fn is_muted(&self, group: GroupId) -> Result<bool, StoreError> {
-        let row = sqlx::query("SELECT muted FROM group_state WHERE group_id = $1")
-            .bind(group.get())
-            .fetch_optional(&self.pool)
-            .await?;
-        Ok(row.is_some_and(|r| r.get::<bool, _>("muted")))
-    }
-
     /// Blocks in force now, oldest first.
     pub async fn blocks(&self, group: GroupId) -> Result<Vec<BlockRule>, StoreError> {
         let rows = sqlx::query(

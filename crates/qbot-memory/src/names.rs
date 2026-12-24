@@ -109,8 +109,6 @@ pub enum Grounds {
     Own,
     /// The expression is a name the group already has for the member, or a form of one.
     Listed,
-    /// A ruling over the expression's uses across conversations.
-    Ruling,
     /// Nothing did: who is meant is not known.
     None,
 }
@@ -123,7 +121,6 @@ impl Grounds {
             Grounds::Content => "content",
             Grounds::Own => "self",
             Grounds::Listed => "listed",
-            Grounds::Ruling => "ruling",
             Grounds::None => "none",
         }
     }
@@ -135,7 +132,6 @@ impl Grounds {
             "content" => Grounds::Content,
             "self" => Grounds::Own,
             "listed" => Grounds::Listed,
-            "ruling" => Grounds::Ruling,
             "none" => Grounds::None,
             _ => return None,
         })

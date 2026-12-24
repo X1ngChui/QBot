@@ -87,23 +87,13 @@ impl PgArchive {
     /// Archive one line. Members get a stable number on first appearance, assigned densely per
     /// group under a lock, so concurrent first appearances cannot collide or leave gaps.
     pub async fn append(&self, new: NewLine) -> Result<Appended, StoreError> {
-        self.append_with_mentions(new, &[]).await
+        self.append_line(new, &[], &[]).await
     }
 
-    /// Like [`append`](Self::append) for a line whose text mentions other accounts as
-    /// `[at:ACCOUNT]`. Each mentioned account gets a member number (so the model can address
-    /// someone who has never spoken) and its marker is rewritten to `[at:NUMBER]` before the
-    /// line is stored.
-    pub async fn append_with_mentions(
-        &self,
-        new: NewLine,
-        mentions: &[AccountId],
-    ) -> Result<Appended, StoreError> {
-        self.append_line(new, mentions, &[]).await
-    }
-
-    /// Archive a line with its mentions (see [`append_with_mentions`](Self::append_with_mentions))
-    /// and the references to its media, all in one transaction.
+    /// Archive a line with the references to its media, all in one transaction. The text mentions
+    /// other accounts as `[at:ACCOUNT]`: each account in `mentions` gets a member number (so the
+    /// model can address someone who has never spoken) and its marker is rewritten to
+    /// `[at:NUMBER]` before the line is stored.
     pub async fn append_line(
         &self,
         new: NewLine,
@@ -376,26 +366,6 @@ impl PgArchive {
             .await?;
         tx.commit().await?;
         Ok(Some(text))
-    }
-
-    /// The last `limit` lines of a group, oldest first, and the cursor after the newest.
-    pub async fn recent(
-        &self,
-        group: GroupId,
-        limit: i64,
-    ) -> Result<(Vec<ChatLine>, ArchiveCursor), StoreError> {
-        let sql = format!(
-            "SELECT * FROM ({SELECT_LINES} WHERE l.group_id = $1 ORDER BY l.seq DESC LIMIT $2) recent \
-             ORDER BY seq"
-        );
-        let rows = sqlx::query(&sql)
-            .bind(group.get())
-            .bind(limit)
-            .fetch_all(&self.pool)
-            .await?;
-        let lines = rows.iter().map(to_line).collect::<Result<Vec<_>, _>>()?;
-        let cursor = lines.last().map_or(ArchiveCursor(0), |a| a.seq);
-        Ok((lines.into_iter().map(|a| a.line).collect(), cursor))
     }
 
     /// The accounts behind those of `numbers` that are member numbers of `group`.

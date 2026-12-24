@@ -6,7 +6,6 @@ use qbot_llm::{
 
 use sha2::{Digest, Sha256};
 
-use crate::clean::clean_description;
 use crate::ports::{DescribeError, Describer};
 
 const KEY: &str = "picture";
@@ -80,8 +79,8 @@ impl Describer for LlmDescriber {
             media: Some(&store),
         };
         let response = self.provider.respond(request).await.map_err(classify)?;
-        let text = clean_description(&response.turn.text());
-        if text.is_empty() {
+        let text = response.turn.text();
+        if text.trim().is_empty() {
             Err(DescribeError::Failed(
                 "the model returned no description".into(),
             ))

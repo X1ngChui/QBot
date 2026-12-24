@@ -478,7 +478,7 @@ async fn lines_become_episodes_which_recall_finds_and_read_episode_opens() {
     assert_eq!(job.run().await.unwrap(), 5, "every group's batch");
     assert_eq!(job.batch_group(g).await.unwrap(), 0, "nothing new");
     assert_eq!(fake.recorded().len(), 6);
-    let episodes = store.within(g, 1, 100).await.unwrap();
+    let episodes = store.ending_within(g, 1, 100).await.unwrap();
     let ranges: Vec<_> = episodes
         .iter()
         .map(|e| (e.episode.first_ordinal, e.episode.last_ordinal))
@@ -660,7 +660,7 @@ async fn a_member_number_survives_everything_that_happens_to_its_account() {
     // 601 speaks first, 603 is mentioned before it ever speaks, 602 speaks after that.
     archive.append(member(g, 1, 601, "hi")).await.unwrap();
     archive
-        .append_with_mentions(member(g, 2, 601, "hey [at:603]"), &[account(603)])
+        .append_line(member(g, 2, 601, "hey [at:603]"), &[account(603)], &[])
         .await
         .unwrap();
     archive.append(member(g, 3, 602, "hello")).await.unwrap();
@@ -704,7 +704,7 @@ async fn a_member_number_survives_everything_that_happens_to_its_account() {
 
     // A fresh archive (as after a restart) reads the same numbers.
     let restarted = PgArchive::new(db.pool().clone());
-    let (lines, _) = restarted.recent(g, 50).await.unwrap();
+    let lines = all_lines(&restarted, g).await;
     assert!(lines.iter().all(|l| match l.speaker {
         qbot_context::Speaker::Member { account, number } =>
             assigned.contains(&(account.get(), number.get() as i32)),

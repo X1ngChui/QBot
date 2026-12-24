@@ -1,3 +1,4 @@
+use qbot_core::AccountId;
 use qbot_i18n::Msg;
 use qbot_memory::{IdentityError, LinkOutcome};
 
@@ -30,23 +31,21 @@ pub(crate) async fn link(cx: &Cx<'_>) -> Reply {
                 Msg::LinkNothingPending {}
             }))
         }
-        [] if cx.req.mentions.len() == 2 => link_directly(cx).await,
-        _ => {
-            let [target] = cx.req.mentions.as_slice() else {
-                return Err(Msg::UsageLinkIssue {}.into());
-            };
-            if !tokens.is_empty() {
-                return Err(Msg::UsageLinkIssue {}.into());
+        [] => match cx.req.mentions.as_slice() {
+            [target] => {
+                cx.deps
+                    .identity
+                    .invite(group, sender, *target, cx.req.message, now)
+                    .await?;
+                Ok(cx.t(&Msg::LinkInvited {
+                    target: cx.name_of(*target).await,
+                    seconds: cx.deps.settings.link_ttl.as_secs(),
+                }))
             }
-            cx.deps
-                .identity
-                .invite(group, sender, *target, cx.req.message, now)
-                .await?;
-            Ok(cx.t(&Msg::LinkInvited {
-                target: cx.name_of(*target).await,
-                seconds: cx.deps.settings.link_ttl.as_secs(),
-            }))
-        }
+            [a, b] => link_directly(cx, *a, *b).await,
+            _ => Err(Msg::UsageLinkIssue {}.into()),
+        },
+        _ => Err(Msg::UsageLinkIssue {}.into()),
     }
 }
 
@@ -81,15 +80,12 @@ pub(crate) async fn unlink(cx: &Cx<'_>) -> Reply {
 }
 
 /// `/link @a @b`: an owner links two accounts directly, without an invitation.
-async fn link_directly(cx: &Cx<'_>) -> Reply {
-    let [a, b] = cx.req.mentions.as_slice() else {
-        return Err(Msg::MentionsExact { count: 2 }.into());
-    };
+async fn link_directly(cx: &Cx<'_>, a: AccountId, b: AccountId) -> Reply {
     if !cx.owner {
         return Err(Msg::LinkOwnerOnly {}.into());
     }
     for account in [a, b] {
-        if !cx.deps.identity.is_known(*account).await? {
+        if !cx.deps.identity.is_known(account).await? {
             return Err(Msg::LinkUnknown {
                 account: account.get().to_string(),
             }
@@ -99,7 +95,7 @@ async fn link_directly(cx: &Cx<'_>) -> Reply {
     match cx
         .deps
         .identity
-        .link(cx.group(), *a, *b, cx.deps.clock.now())
+        .link(cx.group(), a, b, cx.deps.clock.now())
         .await?
     {
         LinkOutcome::Linked => Ok(cx.t(&Msg::LinkForced {})),

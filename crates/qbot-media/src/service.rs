@@ -287,14 +287,6 @@ impl Inner {
             .max_audio
             .as_secs()
             .saturating_mul(WAV_BYTES_PER_SEC);
-        if reference
-            .size
-            .is_some_and(|size| size > max_bytes.saturating_mul(8))
-        {
-            // Stored clips are far smaller than their WAV form, so only an absurd size is
-            // refused before fetching; the exact cap is enforced on the converted audio.
-            return None;
-        }
         let flight_key = Self::source_key(MediaKind::Voice, reference)?;
         if self.held(&flight_key) {
             return None;

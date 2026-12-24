@@ -169,7 +169,6 @@ messages! {
     "link-expired" => LinkExpired {},
     "link-not_target" => LinkNotTarget {},
     "link-stale" => LinkStale {},
-    "link-bot" => LinkBot {},
     "unlink-not_linked" => NotLinked {},
     "unlink-done" => UnlinkDone {},
     "link-unknown_account" => LinkUnknown { account: String },

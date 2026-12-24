@@ -636,7 +636,7 @@ async fn the_batch_divides_the_new_lines_into_episodes_that_hold_every_line_once
     assert_eq!(job.batch_group(group()).await.unwrap(), 2);
 
     let ranges: Vec<_> = store
-        .within(group(), 1, 100)
+        .ending_within(group(), 1, 100)
         .await
         .unwrap()
         .into_iter()
@@ -779,13 +779,19 @@ async fn rejected_boundaries_go_back_in_the_same_exchange_and_the_attempts_are_b
     assert_eq!(job.batch_group(group()).await.unwrap(), 0);
     assert_eq!(fake.recorded().len(), 3, "every attempt was used");
     assert_eq!(store.covered_through(group()).await.unwrap(), 10);
-    assert!(store.within(group(), 1, 10).await.unwrap().is_empty());
+    assert!(
+        store
+            .ending_within(group(), 1, 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     fake.push(episodes(&[(1, 5, "about the deploy")]));
     fake.push(nothing_found());
     store.add_lines(group(), lines(11..=15));
     assert_eq!(job.batch_group(group()).await.unwrap(), 1);
     assert_eq!(
-        store.within(group(), 1, 100).await.unwrap()[0]
+        store.ending_within(group(), 1, 100).await.unwrap()[0]
             .episode
             .first_ordinal,
         11
@@ -834,7 +840,7 @@ async fn a_batch_that_fails_midway_writes_nothing_and_is_read_again_from_the_sam
     );
     assert!(job.batch_group(group()).await.is_err());
     assert_eq!(store.covered_through(group()).await.unwrap(), 0);
-    assert!(store.within(group(), 1, 4).await.unwrap().is_empty());
+    assert!(store.ending_within(group(), 1, 4).await.unwrap().is_empty());
     assert!(
         store
             .about(group(), AccountId::new(11).ok())
@@ -1378,7 +1384,7 @@ async fn command_traffic_is_not_read_but_its_lines_are_covered() {
         "{lines_message}"
     );
     assert!(lines_message.contains("#2 [msg:1004]"), "{lines_message}");
-    let episodes = store.within(group(), 1, 10).await.unwrap();
+    let episodes = store.ending_within(group(), 1, 10).await.unwrap();
     assert_eq!(
         (
             episodes[0].episode.first_ordinal,
@@ -1604,7 +1610,7 @@ async fn a_backlog_is_read_a_day_at_a_time() {
     store.add_lines(group(), all);
     assert_eq!(job.batch_group(group()).await.unwrap(), 2);
     let ranges: Vec<_> = store
-        .within(group(), 1, 10)
+        .ending_within(group(), 1, 10)
         .await
         .unwrap()
         .iter()
@@ -1638,7 +1644,7 @@ async fn a_day_too_long_for_the_model_is_read_in_parts_cut_at_its_longest_silenc
     assert_eq!(job.batch_group(group()).await.unwrap(), 2);
     assert_eq!(fake.recorded().len(), 5);
     let ranges: Vec<_> = store
-        .within(group(), 1, 10)
+        .ending_within(group(), 1, 10)
         .await
         .unwrap()
         .iter()

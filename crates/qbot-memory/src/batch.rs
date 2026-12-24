@@ -20,7 +20,7 @@ use qbot_context::{AssistantPart, AssistantTurn, ToolCall};
 use qbot_core::{CallId, UnixMillis};
 use qbot_llm::{
     Content, ConvItem, Conversation, FinishReason, LlmError, Message, Provider, ReasoningEffort,
-    Request, Role, ToolChoice, ToolOutput, ToolSpec, Usage,
+    Request, Role, ToolChoice, ToolOutput, ToolSpec,
 };
 use qbot_wording::{Text, say};
 use schemars::JsonSchema;
@@ -98,13 +98,11 @@ pub struct Planned {
     pub evidence: Vec<Evidence>,
 }
 
-/// An accepted answer and what getting it cost.
+/// An accepted answer and the model that gave it.
 #[derive(Debug, Clone)]
 pub struct Answer<T> {
     pub value: T,
-    pub usage: Usage,
     pub model: String,
-    pub attempts: u32,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -286,13 +284,12 @@ fn zone_label(zone: &jiff::tz::TimeZone, at: UnixMillis) -> String {
 }
 
 /// `lines` numbered from 1 under `heading` (which is given the span and zone), with unnumbered
-/// context before and after.
+/// context before.
 fn numbered(
     out: &mut String,
     zone: &jiff::tz::TimeZone,
     previous: &[SliceLine],
     lines: &[SliceLine],
-    next: &[SliceLine],
     heading: impl Fn(String, String, String) -> String,
 ) {
     if !previous.is_empty() {
@@ -315,12 +312,6 @@ fn numbered(
     }
     for (i, line) in lines.iter().enumerate() {
         let _ = writeln!(out, "#{} {}", i + 1, line.render(zone));
-    }
-    if !next.is_empty() {
-        let _ = writeln!(out, "\n{}", say(Text::ExtractContextAfter {}));
-        for line in next {
-            let _ = writeln!(out, "{}", line.render(zone));
-        }
     }
 }
 
@@ -352,16 +343,11 @@ pub fn render_stretch(stretch: &Stretch<'_>) -> String {
         }
         out.push('\n');
     }
-    if stretch.lines.is_empty() {
-        let _ = writeln!(out, "{}", say(Text::BatchNoLines {}));
-        return out;
-    }
     numbered(
         &mut out,
         zone,
         stretch.previous,
         stretch.lines,
-        &[],
         |from, to, zone| say(Text::BatchStretch { from, to, zone }),
     );
     out
@@ -649,17 +635,10 @@ impl BatchReader {
     ) -> Result<Answer<T>, BatchError> {
         let mut items = prefix.to_vec();
         items.push(user(task));
-        let mut usage = Usage::ZERO;
         let mut model = String::new();
         let mut problems: Vec<String> = Vec::new();
         // An answer usable as it is, sent back once for a correction.
         let mut kept: Option<T> = None;
-        let done = |value, usage, model, attempts| Answer {
-            value,
-            usage,
-            model,
-            attempts,
-        };
         for attempt in 1..=MAX_ATTEMPTS {
             let conversation = Conversation::new(items.clone());
             let response = match self
@@ -679,13 +658,12 @@ impl BatchReader {
                     return match kept {
                         Some(value) => {
                             tracing::warn!(%error, "the correction failed; keeping the first answer");
-                            Ok(done(value, usage, model, attempt - 1))
+                            Ok(Answer { value, model })
                         }
                         None => Err(error.into()),
                     };
                 }
             };
-            usage += response.usage;
             model = response.model.clone();
             let calls: Vec<ToolCall> = response.calls().cloned().collect();
             if calls.is_empty() && response.finish == FinishReason::Length {
@@ -694,7 +672,7 @@ impl BatchReader {
                     continue;
                 }
                 return match kept {
-                    Some(value) => Ok(done(value, usage, model, attempt)),
+                    Some(value) => Ok(Answer { value, model }),
                     None => Err(BatchError::CutOff),
                 };
             }
@@ -706,13 +684,13 @@ impl BatchReader {
                     })];
                 }
                 [call] if call.name == tool => match check(call.arguments.clone()) {
-                    Check::Accept(value) => return Ok(done(value, usage, model, attempt)),
+                    Check::Accept(value) => return Ok(Answer { value, model }),
                     Check::Correct(value, found) if kept.is_none() && attempt < MAX_ATTEMPTS => {
                         kept = Some(value);
                         problems = found;
                         correcting = true;
                     }
-                    Check::Correct(value, _) => return Ok(done(value, usage, model, attempt)),
+                    Check::Correct(value, _) => return Ok(Answer { value, model }),
                     Check::Reject(found) => problems = found,
                 },
                 _ => {
@@ -769,7 +747,7 @@ impl BatchReader {
             }
         }
         match kept {
-            Some(value) => Ok(done(value, usage, model, MAX_ATTEMPTS)),
+            Some(value) => Ok(Answer { value, model }),
             None => Err(BatchError::Invalid {
                 attempts: MAX_ATTEMPTS,
                 problems,
