@@ -2,7 +2,7 @@ How to write Typst 0.15. Every example works as it stands.
 
 - Typst is neither LaTeX nor Markdown: there are no backslash commands such as `\frac`, and in formulas parentheses, not braces, group.
 - In formulas, letters side by side are read as one name, so put a space between variables (`v y`) and quotes around words (`"if"`).
-- Whatever is opened is closed: `$`, `*`, `_`, brackets, quotes. As plain text, `$`, `*`, `_`, `#` and `@` get a backslash.
+- Whatever is opened is closed: `$`, `*`, `_`, brackets, quotes. As plain text, `$`, `*`, `_`, `#` and `@` get a backslash; `#` needs it in formulas too (`\#a`).
 - In calls such as `mat(...)`, commas separate arguments and semicolons separate rows; quote a comma that is only text.
 
 ## Formulas
@@ -19,6 +19,7 @@ Fractions, roots, scripts. Double the parentheses of a group to show them.
 $ a / b, quad (a + b) / (c + d), quad ((a + b)) / 2, quad frac(a, b), quad 1 / (1 + 1 / x), quad binom(n, k), quad v = "distance" / t $
 $ sqrt(x + 1), quad root(3, x), quad x^2, quad x_i^2, quad x^(2 n), quad a_(i, j), quad x', quad e^(-x^2 / 2) $
 $ w = u v x y z, quad |v x y| <= p, quad |v y| >= 1, quad u v^i x y^i z in L $
+$ \#a = p + 1, quad \#b = p, quad \#_a (w) = 2 $
 $ a^p b^p c^p, quad 0^(n^2), quad w^R, quad Sigma^*, quad (0 | 1)^*, quad overline(L), quad hat(x), quad tilde(x), quad arrow(v), quad dot(x) $
 ```
 
