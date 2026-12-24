@@ -246,10 +246,11 @@ impl PgAdmin {
         to: UnixMillis,
     ) -> Result<UsageSummary, StoreError> {
         let runs = sqlx::query(
-            "SELECT count(*) FILTER (WHERE kind = 'run')::bigint AS runs, \
-                    count(*) FILTER (WHERE kind = 'tool')::bigint AS tools, \
-                    count(*) FILTER (WHERE kind = 'tool' AND status <> 'ok')::bigint AS tools_not_ok \
-             FROM usage_event WHERE at_ms >= $1 AND at_ms < $2 \
+            "SELECT (SELECT count(*) FROM run WHERE started_ms >= $1 AND started_ms < $2 \
+                       AND ($3::bigint IS NULL OR group_id = $3))::bigint AS runs, \
+                    count(*)::bigint AS tools, \
+                    count(*) FILTER (WHERE status <> 'ok')::bigint AS tools_not_ok \
+             FROM usage_event WHERE kind = 'tool' AND at_ms >= $1 AND at_ms < $2 \
                AND ($3::bigint IS NULL OR group_id = $3)",
         )
         .bind(from.get())

@@ -8,7 +8,6 @@
 
 use std::future::Future;
 use std::sync::Arc;
-use std::time::Duration;
 
 use qbot_context::{
     ChatBatch, ChatLine, Item, Meta, Outcome, Part, RunEnd, Summary, ToolCall, Transcript, Trim,
@@ -24,8 +23,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::env::{
-    Archive, ArchiveCursor, OpenedContext, RunLog, RunSummary, Trigger, UsageDetail, UsageEvent,
-    UsageSink,
+    Archive, ArchiveCursor, OpenedContext, RunLog, RunSummary, Trigger, UsageEvent, UsageSink,
 };
 use crate::executor::{Executed, RunLimits, execute_turn, refuse_turn};
 use crate::tool::{ChatView, Effect, RunState, ToolCx, ToolSet};
@@ -172,18 +170,6 @@ pub async fn execute(deps: &RunDeps, input: &RunInput, cancel: &CancellationToke
     if let Err(error) = deps.log.finish(input.group, input.run, &summary).await {
         end = run.environment("recording the run's end", &error);
     }
-    deps.sink.record(UsageEvent {
-        group: input.group,
-        run: input.run,
-        turn: run.turns,
-        latency: Duration::ZERO,
-        detail: UsageDetail::RunEnded {
-            end,
-            usage: run.usage,
-            turns: run.turns,
-            tool_calls: run.tool_calls,
-        },
-    });
     RunReport {
         run: input.run,
         group: input.group,
@@ -464,10 +450,8 @@ impl Run<'_> {
                 run: self.input.run,
                 turn: self.turns,
                 latency: item.latency,
-                detail: UsageDetail::Tool {
-                    name: item.name.clone(),
-                    outcome: item.result.outcome,
-                },
+                tool: item.name.clone(),
+                outcome: item.result.outcome,
             });
             self.append(Item::ToolResult(item.result))?;
         }

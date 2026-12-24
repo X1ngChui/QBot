@@ -199,7 +199,7 @@ async fn assert_usage_complete(
     })
     .await;
     let unattributed: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM usage_event WHERE kind NOT IN ('tool', 'run') AND purpose IS NULL",
+        "SELECT count(*) FROM usage_event WHERE kind <> 'tool' AND purpose IS NULL",
     )
     .fetch_one(pool)
     .await

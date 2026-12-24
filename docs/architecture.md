@@ -875,12 +875,13 @@ spend.
   otherwise silent. Startup closes a stored run it cannot read as interrupted rather than refusing
   to start. `check-config` runs every check `run` makes before connecting (secrets, directories,
   locale, personas, voice model files, backup tools).
-- **Usage**: one `usage_event` table, written off the hot path by one writer: a reply run's end and
-  each of its tool calls (`UsageSink`), and every provider call of any work (`Meter`): its
+- **Usage**: one `usage_event` table, written off the hot path by one writer: each tool
+  call of a reply run (`UsageSink`), and every provider call of any work (`Meter`): its
   purpose, kind (`model`, `embedding`, `search`, `extract`), provider and model, requests,
   input, cached and output tokens, credits, status and latency. Daily views
   (`usage_provider_daily`, `usage_tool_daily`) roll them up. `/stats` and the daily report show
-  the same lines from one aggregation: one per work and kind of call, then the total; `/top`
+  the same lines from one aggregation: one per work and kind of call, then the total (runs are
+  counted from the `run` table); `/top`
   ranks who started reply runs. Nothing reads them to refuse work.
 
 ## 17. Evaluation (`qbot-eval`)

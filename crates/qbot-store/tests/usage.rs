@@ -5,8 +5,8 @@ mod common;
 use std::time::Duration;
 
 use common::*;
-use qbot_agent::{UsageDetail, UsageEvent, UsageSink};
-use qbot_context::{ErrorKind, Outcome, RefusalReason, RunEnd};
+use qbot_agent::{UsageEvent, UsageSink};
+use qbot_context::{ErrorKind, Outcome, RefusalReason};
 use qbot_core::{GroupId, RunId, UnixMillis};
 use qbot_llm::{Attribution, CacheUsage, CallKind, Meter, ProviderCall, Purpose, Usage};
 use qbot_store::{PgAdmin, PgUsageSink};
@@ -16,13 +16,14 @@ fn group() -> GroupId {
     GroupId::new(5).unwrap()
 }
 
-fn event(turn: u32, latency_ms: u64, detail: UsageDetail) -> UsageEvent {
+fn event(turn: u32, latency_ms: u64, outcome: Outcome) -> UsageEvent {
     UsageEvent {
         group: group(),
         run: RunId::new(11),
         turn,
         latency: Duration::from_millis(latency_ms),
-        detail,
+        tool: "send_messages".into(),
+        outcome,
     }
 }
 
@@ -73,7 +74,7 @@ fn call(
 }
 
 #[tokio::test]
-async fn run_tool_and_provider_events_are_stored_and_flushed_on_shutdown() {
+async fn tool_and_provider_events_are_stored_and_flushed_on_shutdown() {
     let db = db!();
     let recorder = PgUsageSink::start(db.pool().clone(), ManualClock::new(T0));
     let sink = recorder.sink();
@@ -104,31 +105,8 @@ async fn run_tool_and_provider_events_are_stored_and_flushed_on_shutdown() {
         Outcome::Refused(RefusalReason::LimitReached),
         Outcome::Error(ErrorKind::Timeout),
     ] {
-        UsageSink::record(
-            &*sink,
-            event(
-                1,
-                10,
-                UsageDetail::Tool {
-                    name: "send_messages".into(),
-                    outcome,
-                },
-            ),
-        );
+        UsageSink::record(&*sink, event(1, 10, outcome));
     }
-    UsageSink::record(
-        &*sink,
-        event(
-            3,
-            0,
-            UsageDetail::RunEnded {
-                end: RunEnd::Delivered,
-                usage: usage(2200, Some(1900), 70),
-                turns: 3,
-                tool_calls: 3,
-            },
-        ),
-    );
     Meter::record(
         &*sink,
         call(
@@ -150,12 +128,12 @@ async fn run_tool_and_provider_events_are_stored_and_flushed_on_shutdown() {
 
     let rows = sqlx::query(
         "SELECT kind, purpose, group_id, run_id, turn, status, input_tokens, cached_tokens, \
-         requests, count, credits, latency_ms, at_ms FROM usage_event ORDER BY id",
+         requests, credits, latency_ms, at_ms FROM usage_event ORDER BY id",
     )
     .fetch_all(db.pool())
     .await
     .unwrap();
-    assert_eq!(rows.len(), 8);
+    assert_eq!(rows.len(), 7);
     let first = &rows[0];
     assert_eq!(
         (
@@ -188,9 +166,7 @@ async fn run_tool_and_provider_events_are_stored_and_flushed_on_shutdown() {
     );
     let statuses: Vec<String> = rows[2..5].iter().map(|r| r.get("status")).collect();
     assert_eq!(statuses, ["ok", "refused:limitreached", "error:timeout"]);
-    assert_eq!(rows[5].get::<String, _>("status"), "delivered");
-    assert_eq!(rows[5].get::<Option<i32>, _>("count"), Some(3));
-    let embedding = &rows[6];
+    let embedding = &rows[5];
     assert_eq!(
         (
             embedding.get::<Option<String>, _>("purpose"),
@@ -201,7 +177,7 @@ async fn run_tool_and_provider_events_are_stored_and_flushed_on_shutdown() {
         (Some("extraction".into()), Some(5), None, None),
         "background work has a group and no run"
     );
-    assert_eq!(rows[7].get::<Option<i64>, _>("credits"), Some(2));
+    assert_eq!(rows[6].get::<Option<i64>, _>("credits"), Some(2));
     db.drop_db().await;
 }
 

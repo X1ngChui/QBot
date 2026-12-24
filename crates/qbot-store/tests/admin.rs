@@ -125,13 +125,16 @@ async fn usage_and_top_requesters_aggregate_runs() {
             .unwrap()
             .is_empty()
     );
-    // Usage events come from the usage sink; with none recorded the totals are zero, not an error.
+    // Runs are counted where they are recorded; with no call recorded the rest is zero.
     assert_eq!(
         admin
             .usage(Some(g), UnixMillis::new(0), UnixMillis::new(i64::MAX))
             .await
             .unwrap(),
-        qbot_store::UsageSummary::default()
+        qbot_store::UsageSummary {
+            runs: 3,
+            ..Default::default()
+        }
     );
     db.drop_db().await;
 }
@@ -214,6 +217,10 @@ async fn the_daily_report_and_housekeeping_read_what_happened() {
         report.run_ends,
         [("delivered".to_owned(), 2), ("model_error".to_owned(), 1)]
     );
+    assert_eq!(report.usage.runs, 3);
+    let one = (UnixMillis::new(T0 - 1000), UnixMillis::new(T0 + 1_000_000));
+    let usage = admin.usage(Some(g1), one.0, one.1).await.unwrap();
+    assert_eq!((usage.runs, usage.tool_calls), (2, 2), "one group's own");
     let reply = report.usage.line(Purpose::Reply, CallKind::Model).unwrap();
     assert_eq!(
         (

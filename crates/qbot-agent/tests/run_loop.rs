@@ -6,10 +6,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::*;
-use qbot_agent::{OutSegment, RunLimits, RunReport, UsageDetail};
+use qbot_agent::{OutSegment, RunLimits, RunReport};
 use qbot_context::{ErrorKind, Item, Meta, Outcome, Part, RefusalReason, RunEnd};
 use qbot_llm::fake::{FakeReply, Step};
-use qbot_llm::{Content, ConvItem, FinishReason, LlmError, Provider};
+use qbot_llm::{Content, ConvItem, LlmError, Provider};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
@@ -595,7 +595,7 @@ async fn earlier_turns_are_never_rewritten_so_every_request_extends_the_last() {
 }
 
 #[tokio::test]
-async fn usage_events_cover_models_tools_and_the_run() {
+async fn usage_records_cover_model_and_tool_calls() {
     let h = harness(vec![
         reply_ok(FakeReply::new().call("echo", json!({"text":"a"}))),
         reply_ok(say("hi")),
@@ -618,32 +618,9 @@ async fn usage_events_cover_models_tools_and_the_run() {
         .collect();
     assert_eq!(turns, [Some(1), Some(2)]);
     let models = calls.len();
-    let tools: Vec<_> = events
-        .iter()
-        .filter_map(|e| {
-            if let UsageDetail::Tool { name, .. } = &e.detail {
-                Some(name.as_str())
-            } else {
-                None
-            }
-        })
-        .collect();
+    let tools: Vec<_> = events.iter().map(|e| e.tool.as_str()).collect();
     assert_eq!(models, 2);
     assert_eq!(tools, ["echo", "say", "end_turn"]);
-    match &events.last().unwrap().detail {
-        UsageDetail::RunEnded {
-            end,
-            usage,
-            turns,
-            tool_calls,
-        } => {
-            assert_eq!((*end, *turns, *tool_calls), (RunEnd::Delivered, 2, 3));
-            assert_eq!(*usage, report.usage);
-            assert!(usage.input_tokens > 0);
-        }
-        other => panic!("{other:?}"),
-    }
-    assert_eq!(FinishReason::ToolCalls, FinishReason::ToolCalls);
 }
 
 #[tokio::test]

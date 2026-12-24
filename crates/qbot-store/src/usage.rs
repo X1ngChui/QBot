@@ -1,13 +1,13 @@
 //! Usage accounting: informational rows written off the hot path.
 //!
-//! One table and one writer for everything measured: a run's end and its tool calls
+//! One table and one writer for everything measured: a run's tool calls
 //! ([`UsageSink`]) and every provider call of any work ([`Meter`]). Recording is synchronous and
 //! cannot fail, so events go through a channel to a writer task that inserts them in batches. A
 //! failed batch is logged and dropped: usage data never blocks or fails any work.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use qbot_agent::{UsageDetail, UsageEvent, UsageSink};
+use qbot_agent::{UsageEvent, UsageSink};
 use qbot_context::Outcome;
 use qbot_core::{Clock, UnixMillis};
 use qbot_llm::{Meter, ProviderCall};
@@ -18,7 +18,7 @@ use tokio::task::JoinHandle;
 const BATCH: usize = 256;
 
 enum Event {
-    Run(UsageEvent),
+    Tool(UsageEvent),
     Provider(ProviderCall),
 }
 
@@ -107,7 +107,7 @@ impl PgUsageSink {
 
 impl UsageSink for PgUsageSink {
     fn record(&self, event: UsageEvent) {
-        self.send(Event::Run(event));
+        self.send(Event::Tool(event));
     }
 }
 
@@ -140,7 +140,6 @@ struct Columns {
     status: String,
     usage: Option<qbot_llm::Usage>,
     requests: Option<i32>,
-    count: Option<i32>,
     credits: Option<i64>,
     latency_ms: i64,
 }
@@ -152,45 +151,21 @@ fn small(n: u32) -> i32 {
 fn columns(event: &Event) -> Columns {
     let millis = |d: std::time::Duration| i64::try_from(d.as_millis()).unwrap_or(i64::MAX);
     match event {
-        Event::Run(e) => {
-            let (kind, tool, status, usage, count) = match &e.detail {
-                UsageDetail::Tool { name, outcome } => (
-                    "tool",
-                    Some(name.clone()),
-                    outcome_label(outcome),
-                    None,
-                    None,
-                ),
-                UsageDetail::RunEnded {
-                    end,
-                    usage,
-                    tool_calls,
-                    ..
-                } => (
-                    "run",
-                    None,
-                    end.as_str().to_owned(),
-                    Some(*usage),
-                    Some(small(*tool_calls)),
-                ),
-            };
-            Columns {
-                group: Some(e.group.get()),
-                run: Some(i64::try_from(e.run.get()).unwrap_or(i64::MAX)),
-                turn: Some(small(e.turn)),
-                kind,
-                purpose: None,
-                provider: None,
-                model: None,
-                tool,
-                status,
-                usage,
-                requests: None,
-                count,
-                credits: None,
-                latency_ms: millis(e.latency),
-            }
-        }
+        Event::Tool(e) => Columns {
+            group: Some(e.group.get()),
+            run: Some(i64::try_from(e.run.get()).unwrap_or(i64::MAX)),
+            turn: Some(small(e.turn)),
+            kind: "tool",
+            purpose: None,
+            provider: None,
+            model: None,
+            tool: Some(e.tool.clone()),
+            status: outcome_label(&e.outcome),
+            usage: None,
+            requests: None,
+            credits: None,
+            latency_ms: millis(e.latency),
+        },
         Event::Provider(call) => {
             let by = call.attribution;
             Columns {
@@ -207,7 +182,6 @@ fn columns(event: &Event) -> Columns {
                 status: call.error.unwrap_or("ok").to_owned(),
                 usage: call.tokens,
                 requests: Some(small(call.requests)),
-                count: None,
                 credits: call.credits.map(i64::from),
                 latency_ms: millis(call.latency),
             }
@@ -219,7 +193,7 @@ async fn insert(pool: &PgPool, rows: &[Row]) -> Result<(), sqlx::Error> {
     let mut builder: QueryBuilder<Postgres> = QueryBuilder::new(
         "INSERT INTO usage_event (at_ms, group_id, run_id, turn, kind, purpose, provider, model, \
          tool, status, input_tokens, cached_tokens, output_tokens, reasoning_tokens, requests, \
-         count, credits, latency_ms) ",
+         credits, latency_ms) ",
     );
     builder.push_values(rows, |mut b, row| {
         let c = columns(&row.event);
@@ -239,7 +213,6 @@ async fn insert(pool: &PgPool, rows: &[Row]) -> Result<(), sqlx::Error> {
             .push_bind(usage.map(|u| i64::from(u.output_tokens)))
             .push_bind(usage.and_then(|u| u.reasoning_tokens).map(i64::from))
             .push_bind(c.requests)
-            .push_bind(c.count)
             .push_bind(c.credits)
             .push_bind(c.latency_ms);
     });

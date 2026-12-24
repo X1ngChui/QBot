@@ -358,14 +358,7 @@ async fn a_run_is_recorded_completely_on_postgres() {
             .iter()
             .map(|r| (r.get("kind"), r.get("n")))
             .collect();
-    assert_eq!(
-        kinds,
-        [
-            ("model".to_owned(), 1),
-            ("run".to_owned(), 1),
-            ("tool".to_owned(), 2)
-        ]
-    );
+    assert_eq!(kinds, [("model".to_owned(), 1), ("tool".to_owned(), 2)]);
     let daily = sqlx::query(
         "SELECT purpose, calls, requests, input_tokens FROM usage_provider_daily WHERE kind = 'model'",
     )

@@ -288,27 +288,14 @@ pub trait UsageSink: Send + Sync {
     fn record(&self, event: UsageEvent);
 }
 
+/// A run's tool call, for the usage records. The run itself is recorded by its [`RunLog`], and
+/// provider calls by the providers themselves (`qbot_llm::meter`), attributed to the run.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UsageEvent {
     pub group: GroupId,
     pub run: RunId,
     pub turn: u32,
     pub latency: Duration,
-    pub detail: UsageDetail,
-}
-
-/// What a run did, for the usage records. Provider calls are recorded by the providers
-/// themselves (`qbot_llm::meter`), attributed to the run.
-#[derive(Debug, Clone, PartialEq)]
-pub enum UsageDetail {
-    Tool {
-        name: String,
-        outcome: Outcome,
-    },
-    RunEnded {
-        end: RunEnd,
-        usage: Usage,
-        turns: u32,
-        tool_calls: u32,
-    },
+    pub tool: String,
+    pub outcome: Outcome,
 }
