@@ -11,9 +11,7 @@ use qbot_agent::{
     Archive, ArchiveCursor, Chain, ContextSource, Delivery, Directory, EnvError, OutSegment,
     RunDeps, RunInput, RunLimits, RunLog, Trigger, execute,
 };
-use qbot_context::{
-    AssistantPart, ChatLine, InstructionRole, Item, Outcome, Part, RunEnd, Speaker,
-};
+use qbot_context::{AssistantPart, ChatLine, Item, Outcome, Part, RunEnd, Speaker};
 use qbot_core::{AccountId, ChainId, Clock, GroupId, MessageId, RunId, TimerId, UnixMillis};
 use qbot_llm::embedding::FakeEmbedder;
 use qbot_llm::search::{FakeSearch, PageRead, SearchHit, SearchResults};
@@ -234,9 +232,8 @@ pub struct RunResult {
     pub calls: Vec<CallRecord>,
     /// Text the model wrote outside tool calls. Never delivered; kept to show what it meant.
     pub undelivered: Vec<String>,
-    /// A turn ended in text alone, so the run reminded the model and forced a tool call: the
-    /// fallback, not the normal path.
-    pub reminded: bool,
+    /// Responses not executed because they had text outside a tool call.
+    pub rejected: u32,
     /// The last model turn only ended a run that had already sent its reply: a call the model
     /// could have saved by ending in the same turn as its last send.
     pub extra_turn_to_end: bool,
@@ -653,9 +650,6 @@ impl Runner {
             })
             .filter(|t| !t.trim().is_empty())
             .collect();
-        let reminded = report.transcript.items().iter().any(
-            |item| matches!(item, Item::Instruction(i) if i.role == InstructionRole::Developer),
-        );
         let sent: Vec<String> = world
             .sent()
             .iter()
@@ -674,7 +668,7 @@ impl Runner {
                 sent,
                 calls,
                 undelivered,
-                reminded,
+                rejected: report.rejected,
                 extra_turn_to_end: extra_turn_to_end(report.transcript.items(), report.sends),
                 checks,
                 input_tokens,

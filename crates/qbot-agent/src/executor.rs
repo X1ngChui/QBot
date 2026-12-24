@@ -8,7 +8,7 @@ use qbot_wording::{Text, say};
 use std::time::Duration;
 
 use futures_util::future::join_all;
-use qbot_context::{ErrorKind, Outcome, Part, ToolCall, ToolResult};
+use qbot_context::{ErrorKind, Outcome, Part, RefusalReason, ToolCall, ToolResult};
 use tokio::time::Instant;
 
 use crate::tool::{Effect, ErasedTool, ToolCx, ToolError, ToolOutput, ToolSet};
@@ -71,6 +71,15 @@ pub async fn execute_turn(tools: &ToolSet, calls: &[ToolCall], cx: &ToolCx<'_>) 
         slots[i] = Some(run_one(tool.as_ref(), &calls[i], cx).await);
     }
     slots.into_iter().flatten().collect()
+}
+
+/// The results of calls that were not executed, each refused with `why`.
+pub fn refuse_turn(calls: &[ToolCall], why: &str) -> Vec<Executed> {
+    let refused = Outcome::Refused(RefusalReason::NotAllowed);
+    calls
+        .iter()
+        .map(|call| result(call, refused, why.to_owned()))
+        .collect()
 }
 
 async fn run_one(tool: &dyn ErasedTool, call: &ToolCall, cx: &ToolCx<'_>) -> Executed {

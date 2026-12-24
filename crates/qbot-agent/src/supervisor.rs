@@ -620,6 +620,7 @@ fn unstarted(run: RunId, group: GroupId, end: RunEnd) -> RunReport {
         turns: 0,
         tool_calls: 0,
         sends: 0,
+        rejected: 0,
         cut: None,
         transcript: Transcript::new(),
     }

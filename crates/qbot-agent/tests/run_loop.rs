@@ -6,14 +6,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::*;
-use qbot_agent::{OutSegment, RunLimits, UsageDetail};
+use qbot_agent::{OutSegment, RunLimits, RunReport, UsageDetail};
 use qbot_context::{ErrorKind, Item, Meta, Outcome, Part, RefusalReason, RunEnd};
 use qbot_llm::fake::{FakeReply, Step};
 use qbot_llm::{Content, ConvItem, FinishReason, LlmError, Provider};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
-fn tool_results(report: &qbot_agent::RunReport) -> Vec<(&qbot_context::ToolResult,)> {
+fn tool_results(report: &RunReport) -> Vec<(&qbot_context::ToolResult,)> {
     report
         .transcript
         .items()
@@ -63,43 +63,115 @@ async fn a_send_ends_the_run_with_a_single_model_call() {
     ));
 }
 
-#[tokio::test]
-async fn text_after_a_successful_send_ends_the_run_quietly() {
-    let h = harness(vec![
-        reply_ok(say_only("one")),
-        reply_ok(FakeReply::new().text("done")),
-    ]);
-    h.world.set_undelivered_note("Your text was not delivered.");
+const NOTE: &str = "Your text was not delivered.";
+
+/// A run over `script` in which text without a call gets [`NOTE`].
+async fn run_script(script: Vec<FakeReply>) -> (Harness, RunReport) {
+    let h = harness(script.into_iter().map(reply_ok).collect());
+    h.world.set_undelivered_note(NOTE);
     h.world.say(1, 1, "hello");
     let report = run_once(&h, addressed(1, 101)).await;
-    assert_eq!(report.end, RunEnd::Delivered);
-    assert_eq!(report.turns, 2, "no note and no forced turn");
-    assert_eq!(h.world.sent().len(), 1, "assistant text is never delivered");
+    (h, report)
+}
+
+fn end() -> FakeReply {
+    FakeReply::new().call("end_turn", json!({}))
+}
+
+fn refused(report: &RunReport, index: usize) -> bool {
+    let results = tool_results(report);
+    let result = results[index].0;
+    matches!(result.outcome, Outcome::Refused(_))
+        && text_of(result).contains("nothing in this response was executed")
 }
 
 #[tokio::test]
-async fn text_after_anything_but_a_clean_send_still_gets_the_note() {
-    // The turn before the text also did something else, or its send failed.
-    let mixed = say_only("one").call("echo", json!({ "text": "x" }));
-    for (first, fails) in [(mixed, false), (say_only("one"), true)] {
-        let h = harness(vec![
-            reply_ok(first),
-            reply_ok(FakeReply::new().text("and another thing")),
-            reply_ok(FakeReply::new().call("end_turn", json!({}))),
-        ]);
-        h.world.set_undelivered_note("Your text was not delivered.");
-        h.world.say(1, 1, "hello");
-        if fails {
-            h.world
-                .fail_next_send(qbot_agent::DeliveryError::Rejected("muted".into()));
-        }
-        let report = run_once(&h, addressed(1, 101)).await;
-        assert_eq!(report.turns, 3);
-        assert_eq!(
-            h.fake.recorded()[2].tool_choice,
-            qbot_llm::ToolChoice::Required
-        );
+async fn text_beside_a_send_sends_nothing_and_the_retry_sends_once() {
+    let (h, report) = run_script(vec![
+        say("the answer").text("the answer"),
+        say("the answer"),
+    ])
+    .await;
+    assert_eq!((report.end, report.turns), (RunEnd::Delivered, 2));
+    assert!(
+        refused(&report, 0) && refused(&report, 1),
+        "every call is told"
+    );
+    assert_eq!(h.world.sent().len(), 1);
+    assert_eq!((report.sends, report.rejected), (1, 1));
+}
+
+#[tokio::test]
+async fn rejected_sends_leave_the_message_limit_alone() {
+    let h = harness_from(
+        qbot_llm::fake::FakeProvider::new(vec![
+            reply_ok(say("one").text("x")),
+            reply_ok(say("one").text("x")),
+            reply_ok(say("one")),
+        ]),
+        RunLimits::default(),
+        1,
+    );
+    h.world.say(1, 1, "hello");
+    let report = run_once(&h, addressed(1, 101)).await;
+    assert_eq!((report.end, report.sends), (RunEnd::Delivered, 1));
+}
+
+#[tokio::test]
+async fn text_beside_end_turn_does_not_end_the_run() {
+    // Whether or not something was sent before: a reaction to a dice roll is lost the same way.
+    for first in [
+        None,
+        Some(FakeReply::new().call("say", json!({ "dice": true }))),
+    ] {
+        let sent = usize::from(first.is_some()) + 1;
+        let mut script: Vec<_> = first.into_iter().collect();
+        script.extend([end().text("you win"), say("you win")]);
+        let (h, report) = run_script(script).await;
+        assert_eq!((report.end, report.rejected), (RunEnd::Delivered, 1));
+        assert_eq!(h.world.sent().len(), sent);
     }
+}
+
+#[tokio::test]
+async fn text_after_a_send_gets_the_note_like_any_other() {
+    let (h, report) = run_script(vec![say_only("one"), FakeReply::new().text("done"), end()]).await;
+    assert_eq!((report.end, report.turns), (RunEnd::Delivered, 3));
+    assert_eq!(
+        h.fake.recorded()[2].tool_choice,
+        qbot_llm::ToolChoice::Required
+    );
+    assert_eq!(h.world.sent().len(), 1);
+}
+
+#[tokio::test]
+async fn a_model_that_keeps_adding_text_stops_at_max_turns_having_sent_nothing() {
+    let noisy = || reply_ok(say("hi").text("hi"));
+    let h = harness_with(
+        vec![noisy(), noisy(), noisy()],
+        RunLimits { max_turns: 3 },
+        4,
+    );
+    h.world.say(1, 1, "hello");
+    let report = run_once(&h, addressed(1, 101)).await;
+    assert_eq!((report.end, report.turns), (RunEnd::StepLimit, 3));
+    assert_eq!((report.rejected, report.sends), (3, 0));
+    assert!(h.world.sent().is_empty());
+}
+
+#[tokio::test]
+async fn text_alone_gets_the_note_every_time() {
+    let text = || FakeReply::new().text("hi");
+    let lookup = FakeReply::new().call("echo", json!({ "text": "x" }));
+    let (h, report) = run_script(vec![text(), lookup, text(), say("hi")]).await;
+    assert_eq!((report.end, report.rejected), (RunEnd::Delivered, 2));
+    let forced = h
+        .fake
+        .recorded()
+        .iter()
+        .map(|r| r.tool_choice == qbot_llm::ToolChoice::Required)
+        .collect::<Vec<_>>();
+    assert_eq!(forced, [false, true, false, true]);
 }
 
 #[tokio::test]
@@ -109,7 +181,7 @@ async fn end_turn_alone_sends_nothing_and_says_it_ended() {
     let report = run_once(&h, addressed(1, 101)).await;
     assert_eq!((report.end, report.turns), (RunEnd::Completed, 1));
     assert!(h.world.sent().is_empty());
-    assert_eq!(text_of(tool_results(&report)[0].0), "your turn has ended");
+    assert_eq!(text_of(tool_results(&report)[0].0), "the run has ended");
 }
 
 #[tokio::test]
@@ -788,36 +860,10 @@ async fn text_without_a_tool_call_is_pointed_out_once_and_the_next_turn_must_cal
 }
 
 #[tokio::test]
-async fn the_note_is_given_once_and_a_silent_turn_stays_silent() {
-    // After the note the model calls some other tool and then writes text again: the note is
-    // not repeated, and the run ends there with nothing sent.
-    let h = harness(vec![
-        reply_ok(FakeReply::new().text("thinking out loud")),
-        reply_ok(FakeReply::new().call("echo", json!({ "text": "x" }))),
-        reply_ok(FakeReply::new().text("still only text")),
-        reply_ok(say("never reached")),
-    ]);
-    h.world.set_undelivered_note("Your text was not delivered.");
-    h.world.say(1, 1, "hello");
-    let report = run_once(&h, addressed(1, 101)).await;
-    assert_eq!(report.end, RunEnd::Completed);
-    let recorded = h.fake.recorded();
-    assert_eq!(recorded.len(), 3);
-    assert_eq!(
-        recorded[2].tool_choice,
-        qbot_llm::ToolChoice::Auto,
-        "forced only once"
-    );
-    assert!(h.world.sent().is_empty());
-
-    // A turn that writes nothing (here only whitespace) and calls no tool is plain silence: no
-    // note, one call.
-    let h = harness(vec![reply_ok(FakeReply::new().text("  "))]);
-    h.world.set_undelivered_note("Your text was not delivered.");
-    h.world.say(1, 1, "hello");
-    let report = run_once(&h, addressed(1, 101)).await;
-    assert_eq!(report.end, RunEnd::Completed);
-    assert_eq!(h.fake.recorded().len(), 1);
+async fn a_blank_response_without_calls_is_plain_silence() {
+    let (h, report) = run_script(vec![FakeReply::new().text("  ")]).await;
+    assert_eq!((report.end, report.rejected), (RunEnd::Completed, 0));
+    assert_eq!(h.fake.recorded().len(), 1, "no note");
 }
 
 #[tokio::test]

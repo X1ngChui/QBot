@@ -331,17 +331,21 @@ enum Outcome { Ok, Error(ErrorKind), Refused(RefusalReason), Interrupted }
   silence made explicit. The prompts ask for it in the same turn as the last send, so a normal reply
   is one model call; it is left out only when a result is needed first. The run loop decides once
   every call of the turn has finished: if any other call failed or was refused, the run goes on so
-  the model sees the error, and the result of `end_turn` says which it was. When the model forgets
-  it (the last turn only sent messages and all went out), a turn without a tool call ends the run,
-  its text a closing remark nobody needs. If that closing turn meets the deadline or a model error
-  instead, the reply is there all the same: the run is recorded as `delivered`, without an error
-  class, so neither the daily report nor `/tasks` shows a failure; the failed model call is still
-  logged and counted among the provider calls. Nothing is sent again. `qbot-eval` reports how many
-  runs needed a turn only to end.
-- **Undelivered text, the fallback.** In every other case, a turn that ends with text but no tool
-  call wrote something nobody saw. The run logs it, appends one note (`prompts/undelivered_note.md`)
-  and asks for one more turn with a forced tool choice, so a written reply is never lost and
-  narration is never delivered. `qbot-eval` reports how many runs needed it.
+  the model sees the error, and the result of `end_turn` says which it was. A turn
+  without text or a call ends the run too. A run that sent something is recorded as `delivered`. If
+  the model call after a clean send meets the deadline or a model error, the reply is there all the
+  same: the run is `delivered`, without an error class, so neither the daily report nor `/tasks`
+  shows a failure; the failed model call is still logged and counted among the provider calls.
+  Nothing is sent again. `qbot-eval` reports how many runs needed a turn only to end.
+- **No text outside tool calls.** Nobody in the group sees such text, and it may be the reply
+  itself, so a response is judged before any of its calls runs: if it has text (reasoning does not
+  count), none of them is executed, whatever they are. Each gets a refused result that says why, and
+  the model makes them again, with the text in `send_messages` or left out. Text without any call
+  gets the same explanation as a note (`prompts/undelivered_note.md`) and one turn with a forced
+  tool choice. This happens every time; only `max_turns` and the reply deadline bound it, and a run
+  that ends at one of them right after a rejection logs a warning, since a reply may have been lost.
+  A rejected send does not count against the messages of a reply. `qbot-eval` reports the rejected
+  responses.
 - **Forced tool choice is a provider capability** (`ForcedToolChoice`). DeepSeek refuses a
   forced choice with reasoning on, and refuses a reasoning turn after one without it (both
   measured on the live API, pinned by an ignored live test), so on DeepSeek the forced turn and

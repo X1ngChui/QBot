@@ -244,6 +244,7 @@ wording! {
     "outcome.not_allowed" => OutcomeNotAllowed {},
     "outcome.conflict" => OutcomeConflict {},
     "outcome.interrupted" => OutcomeInterrupted {},
+    "outcome.text_outside" => OutcomeTextOutside {},
     "outcome.unknown_tool" => OutcomeUnknownTool { name },
     "prompt.group_term" => PromptGroupTerm { term, text, count, date },
     "prompt.group_memory" => PromptGroupMemory { text, count, date },
@@ -532,7 +533,7 @@ mod tests {
             .render(),
             "at most 4 messages can be sent per run, so only 1 more now; nothing was sent"
         );
-        assert_eq!(say(Text::EndTurnEnded {}), "your turn has ended");
+        assert_eq!(say(Text::EndTurnEnded {}), "the run has ended");
         // A value is filled in once and never read again as a slot.
         let shown = say(Text::PromptGroupHand {
             text: "bring the {date} cake".to_owned(),

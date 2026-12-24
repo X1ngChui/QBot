@@ -144,9 +144,8 @@ pub struct OpenedContext {
     pub raw: usize,
     /// The archive ordinal of `window[raw]`, so a run can say where the raw part now starts.
     pub raw_ordinal: u64,
-    /// Told to the model when it ends a turn with text but no tool call: the text was meant for
-    /// the group and never reached it. Followed by one turn that must call a tool. `None` ends
-    /// such a turn silently.
+    /// Told to the model when a response is text without a tool call, which nobody in the group
+    /// sees. Followed by one turn that must call a tool. `None` ends the run there instead.
     pub undelivered_note: Option<Instruction>,
 }
 

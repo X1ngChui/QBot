@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod common;
+
 use std::sync::Arc;
 
 use qbot_agent::{ChatView, RunState, Tool, ToolCx, ToolError, Trigger};
@@ -63,6 +65,34 @@ async fn results_are_listed_under_where_they_came_from() {
         )
     );
     assert!(text.contains("2. Title 2\n   https://example.org/2\n   excerpt 2"));
+}
+
+#[tokio::test]
+async fn text_beside_web_search_does_not_search_and_the_retry_does() {
+    let search = Arc::new(FakeSearch::new([Ok(SearchResults {
+        hits: vec![hit(1, None)],
+    })]));
+    let ask = || {
+        common::call(
+            "web_search",
+            serde_json::json!({ "query": "rain tomorrow" }),
+        )
+    };
+    let script = [
+        ask().text("let me look"),
+        ask(),
+        common::send_and_end(&["it rains"]),
+    ];
+    let r = common::rig_with_search(script.map(common::reply).into(), search.clone());
+    let report = r.ask(1, 1, "will it rain?").await;
+    let results = r.last_run_results();
+    assert!(matches!(
+        results[0].outcome,
+        qbot_context::Outcome::Refused(_)
+    ));
+    assert_eq!(results[1].outcome, qbot_context::Outcome::Ok);
+    assert_eq!(search.queries(), ["rain tomorrow"], "searched once");
+    assert_eq!((report.rejected, report.sends), (1, 1));
 }
 
 #[tokio::test]

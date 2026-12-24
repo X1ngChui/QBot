@@ -12,11 +12,12 @@ use qbot_context::{Item, ToolResult};
 use qbot_core::{AccountId, GroupId, MessageId, TimerId, UnixMillis};
 use qbot_llm::ReasoningEffort;
 use qbot_llm::fake::{FakeProvider, FakeReply, Step};
+use qbot_llm::search::FakeSearch;
 use qbot_sched::{
     JobError, JobKind, JobRunner, MemoryTimerStore, Scheduler, SchedulerConfig, TaskLimits,
     TaskService, Timer, TimerStore, TokioClock, Zone,
 };
-use qbot_tools::{Diagnostic, TypesetError, Typesetter, standard_tools};
+use qbot_tools::{Diagnostic, TypesetError, Typesetter, WebSearchTool, standard_tools};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
@@ -72,6 +73,15 @@ pub struct Rig {
 }
 
 pub fn rig(script: Vec<Step>) -> Rig {
+    build(script, None)
+}
+
+/// A rig that also offers `web_search`.
+pub fn rig_with_search(script: Vec<Step>, search: Arc<FakeSearch>) -> Rig {
+    build(script, Some(search))
+}
+
+fn build(script: Vec<Step>, search: Option<Arc<FakeSearch>>) -> Rig {
     let world = SimWorld::new(group());
     let fake = Arc::new(FakeProvider::new(script));
     let clock = Arc::new(TokioClock::new(UnixMillis::new(START)));
@@ -84,7 +94,7 @@ pub fn rig(script: Vec<Step>) -> Rig {
         wake.clone(),
         Zone::get(ZONE).unwrap(),
     );
-    let tools = standard_tools(
+    let mut tools = standard_tools(
         world.clone() as Arc<dyn Delivery>,
         Arc::new(Sketch),
         world.clone() as Arc<dyn Archive>,
@@ -98,6 +108,9 @@ pub fn rig(script: Vec<Step>) -> Rig {
         },
     )
     .unwrap();
+    if let Some(search) = search {
+        tools = tools.with(WebSearchTool::new(search)).unwrap();
+    }
     let deps = Arc::new(RunDeps {
         provider: fake.clone(),
         tools,

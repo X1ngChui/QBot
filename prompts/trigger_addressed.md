@@ -14,4 +14,4 @@ Members here that "People in this group" does not name, as QQ shows them now:
 {{people}}
 {% endif %}
 
-Reply through your tools: send what you have to say with `send_messages` (or `send_typst`, for a picture) and call `end_turn` in the same turn, or call `end_turn` alone to say nothing; text you write outside a tool call reaches no one.
+Reply through your tools: send what you have to say with `send_messages` (or `send_typst`, for a picture) and `end_turn` right after it in the same response, or call `end_turn` alone to say nothing; write nothing outside tool calls: no one sees it, and the calls beside it are not executed.

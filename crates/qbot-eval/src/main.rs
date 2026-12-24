@@ -246,7 +246,7 @@ async fn real_main() -> Result<bool, String> {
 
     let mut reports = Vec::new();
     let mut all_passed = true;
-    let (mut runs, mut reminded, mut extra) = (0, 0, 0);
+    let (mut runs, mut rejected, mut extra) = (0, 0, 0);
     for (name, scenario) in &scenarios {
         let mut attempts = Vec::new();
         for n in 1..=args.repeat.max(1) {
@@ -276,16 +276,16 @@ async fn real_main() -> Result<bool, String> {
             let (cp, ct) = attempt.checks_passed();
             let (rp, rt) = attempt.rubric_passed(scenario.expect.rubric.len());
             all_passed &= attempt.failure.is_none() && cp == ct && rp == rt;
-            let fallback = attempt.run.as_ref().is_some_and(|r| r.reminded);
+            let refused = attempt.run.as_ref().map_or(0, |r| r.rejected);
             runs += 1;
-            reminded += usize::from(fallback);
+            rejected += refused;
             extra += usize::from(attempt.run.as_ref().is_some_and(|r| r.extra_turn_to_end));
             println!(
                 "  checks {cp}/{ct}, rubric {rp}/{rt}{}",
-                if fallback {
-                    ", reminded to call a tool"
+                if refused > 0 {
+                    format!(", {refused} response(s) rejected for text outside a tool call")
                 } else {
-                    ""
+                    String::new()
                 }
             );
             attempts.push(attempt);
@@ -311,7 +311,7 @@ async fn real_main() -> Result<bool, String> {
         serde_json::to_string_pretty(&reports).map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())?;
-    println!("runs that needed the reminder to call a tool: {reminded} of {runs}");
+    println!("responses rejected for text outside a tool call: {rejected}, in {runs} runs");
     println!("runs that needed an extra turn only to end: {extra} of {runs}");
     println!("report: {}", dir.join("report.md").display());
     Ok(all_passed)

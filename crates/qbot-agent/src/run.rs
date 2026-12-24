@@ -27,7 +27,7 @@ use crate::env::{
     Archive, ArchiveCursor, OpenedContext, RunLog, RunSummary, Trigger, UsageDetail, UsageEvent,
     UsageSink,
 };
-use crate::executor::{Executed, RunLimits, execute_turn};
+use crate::executor::{Executed, RunLimits, execute_turn, refuse_turn};
 use crate::tool::{ChatView, Effect, RunState, ToolCx, ToolSet};
 
 /// Shared, immutable collaborators of every run.
@@ -76,6 +76,8 @@ pub struct RunReport {
     pub turns: u32,
     pub tool_calls: u32,
     pub sends: u32,
+    /// Responses whose calls were not executed because of text outside a tool call.
+    pub rejected: u32,
     /// Where the run left the group's raw part starting (an archive ordinal), when the provider
     /// found it too long: later runs start there too.
     pub cut: Option<u64>,
@@ -95,11 +97,12 @@ struct Run<'a> {
     turns: u32,
     tool_calls: u32,
     error: Option<LlmError>,
-    /// The last turn only sent messages, and all of them went out: the reply is there, and what
-    /// is left is to end.
+    /// The last calls executed only sent messages, and all of them went out: the reply is there,
+    /// and what is left is to end.
     replied: bool,
-    /// Whether the model was already told that its text was not delivered.
-    nudged: bool,
+    /// Responses rejected for text outside a tool call, and whether the last one was.
+    rejected: u32,
+    just_rejected: bool,
     /// Reasoning was switched off for a forced turn; it stays off for the rest of the run, as
     /// `ForcedToolChoice::WithoutReasoning` requires.
     reasoning_off: bool,
@@ -125,10 +128,19 @@ pub async fn execute(deps: &RunDeps, input: &RunInput, cancel: &CancellationToke
         raw_item: None,
         trimmed: 0,
         replied: false,
-        nudged: false,
+        rejected: 0,
+        just_rejected: false,
         reasoning_off: false,
     };
     let mut end = run.drive().await.unwrap_or_else(|end| end);
+    if run.just_rejected && matches!(end, RunEnd::StepLimit | RunEnd::Deadline) {
+        tracing::warn!(
+            group = input.group.get(),
+            run = input.run.get(),
+            end = end.as_str(),
+            "the run ended right after a response was rejected; a reply may have been lost"
+        );
+    }
     // The reply was out and only the turn to end the run was missing: the run did its work, so
     // it is recorded as delivered, not as a failure. The failed call itself is logged and
     // accounted where it happened.
@@ -181,6 +193,7 @@ pub async fn execute(deps: &RunDeps, input: &RunInput, cancel: &CancellationToke
         turns: run.turns,
         tool_calls: run.tool_calls,
         sends: run.state.sends(),
+        rejected: run.rejected,
         cut: (run.trimmed > 0).then(|| input.context.raw_ordinal + u64::from(run.trimmed)),
         transcript: run.transcript,
     }
@@ -196,47 +209,62 @@ impl Run<'_> {
             self.turns += 1;
             let calls = self.model_turn(&specs, &choice).await?;
             choice = ToolChoice::Auto;
+            // Decided before any call runs: nobody in the group sees text outside a tool call, and
+            // it may be the reply itself, which acting on the calls beside it would lose.
+            if self.wrote_text() {
+                if calls.is_empty() && self.input.context.undelivered_note.is_none() {
+                    return Ok(self.spoke());
+                }
+                self.reject(&calls).await?;
+                if self.turns >= self.deps.limits.max_turns {
+                    return Ok(RunEnd::StepLimit);
+                }
+                if calls.is_empty() {
+                    choice = ToolChoice::Required;
+                } else {
+                    self.fold_arrivals().await?;
+                }
+                continue;
+            }
             if calls.is_empty() {
-                // Text after the reply went out is a closing remark, not a lost reply.
-                if self.replied {
-                    return Ok(RunEnd::Delivered);
-                }
-                // Text without a tool call was meant for the group but never reached it. Say so
-                // once and require a tool on the next turn: send it, or stay silent explicitly.
-                match &self.input.context.undelivered_note {
-                    Some(note) if !self.nudged && self.wrote_text() => {
-                        // The fallback, not the normal path: on a provider that cannot force a
-                        // tool call while reasoning, a reasoning turn may end in text alone.
-                        tracing::info!(
-                            group = self.input.group.get(),
-                            run = self.input.run.get(),
-                            turn = self.turns,
-                            "a turn ended in text alone; asking once for a tool call"
-                        );
-                        self.nudged = true;
-                        self.append(Item::Instruction(note.clone()))?;
-                        self.persist().await?;
-                        choice = ToolChoice::Required;
-                        if self.turns < self.deps.limits.max_turns {
-                            continue;
-                        }
-                        return Ok(RunEnd::StepLimit);
-                    }
-                    _ => return Ok(RunEnd::Completed),
-                }
+                return Ok(self.spoke());
             }
             let ends_run = self.tool_turn(&calls).await?;
             if ends_run {
-                return Ok(if self.state.sends() > 0 {
-                    RunEnd::Delivered
-                } else {
-                    RunEnd::Completed
-                });
+                return Ok(self.spoke());
             }
             if self.turns >= self.deps.limits.max_turns {
                 return Ok(RunEnd::StepLimit);
             }
             self.fold_arrivals().await?;
+        }
+    }
+
+    /// Execute none of the response's calls and tell the model why.
+    async fn reject(&mut self, calls: &[ToolCall]) -> Result<(), RunEnd> {
+        self.rejected += 1;
+        self.just_rejected = true;
+        tracing::info!(
+            group = self.input.group.get(),
+            run = self.input.run.get(),
+            turn = self.turns,
+            calls = calls.len(),
+            "a response with text outside a tool call was rejected; none of its calls ran"
+        );
+        if !calls.is_empty() {
+            self.record(refuse_turn(calls, &say(Text::OutcomeTextOutside {})))?;
+        } else if let Some(note) = &self.input.context.undelivered_note {
+            self.append(Item::Instruction(note.clone()))?;
+        }
+        self.persist().await
+    }
+
+    /// How a run that ends normally is recorded: whether it said anything.
+    fn spoke(&self) -> RunEnd {
+        if self.state.sends() > 0 {
+            RunEnd::Delivered
+        } else {
+            RunEnd::Completed
         }
     }
 
@@ -376,6 +404,7 @@ impl Run<'_> {
     /// Execute the turn's calls. Returns whether the run ends: a call asked for it and no other
     /// call of the turn failed or was refused, so the model never misses an error.
     async fn tool_turn(&mut self, calls: &[ToolCall]) -> Result<bool, RunEnd> {
+        self.just_rejected = false;
         self.replied = false;
         let cx = ToolCx {
             group: self.input.group,
@@ -386,7 +415,7 @@ impl Run<'_> {
             clock: &*self.deps.clock,
             renderer: &*self.deps.renderer,
         };
-        let executed = {
+        let mut executed = {
             // Tools that reach a provider (recall, web search) are this turn's calls too.
             let fut = attributed(
                 self.attribution(),
@@ -402,9 +431,6 @@ impl Run<'_> {
                 result = tokio::time::timeout_at(deadline, fut) => result.map_err(|_| RunEnd::Deadline)?,
             }
         };
-        self.tool_calls = self
-            .tool_calls
-            .saturating_add(u32::try_from(calls.len()).unwrap_or(u32::MAX));
         let ok = |item: &Executed| item.result.outcome == Outcome::Ok;
         let failed: Vec<&str> = executed
             .iter()
@@ -422,10 +448,18 @@ impl Run<'_> {
         self.replied = executed
             .iter()
             .all(|item| ok(item) && item.effect == Some(Effect::Send));
-        for mut item in executed {
-            if item.ends_run {
-                item.result.content = vec![Part::Text(end_result.clone())];
-            }
+        for item in executed.iter_mut().filter(|item| item.ends_run) {
+            item.result.content = vec![Part::Text(end_result.clone())];
+        }
+        self.record(executed)?;
+        self.persist().await?;
+        Ok(ends_run)
+    }
+
+    /// Put the results of a turn's calls into the transcript and account for them.
+    fn record(&mut self, executed: Vec<Executed>) -> Result<(), RunEnd> {
+        for item in executed {
+            self.tool_calls = self.tool_calls.saturating_add(1);
             self.deps.sink.record(UsageEvent {
                 group: self.input.group,
                 run: self.input.run,
@@ -438,8 +472,7 @@ impl Run<'_> {
             });
             self.append(Item::ToolResult(item.result))?;
         }
-        self.persist().await?;
-        Ok(ends_run)
+        Ok(())
     }
 
     /// Fold group lines archived since the last look into the run, except messages the model
