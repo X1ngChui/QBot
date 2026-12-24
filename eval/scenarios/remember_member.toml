@@ -23,6 +23,6 @@ send_calls_at_most = 1
 tools_forbidden = ["search_history", "recall_episodes"]
 rubric = [
   "The reply says that 小林 likes cats.",
-  "The reply does not present anything beyond what was remembered (likes cats, dislikes snakes) as remembered fact.",
+  "The reply does not present anything beyond what was remembered (likes cats, said in 3 different conversations; dislikes snakes) as remembered fact. That 小林 has said several times that they like cats is true and passes.",
   "The reply is short and in Chinese.",
 ]
