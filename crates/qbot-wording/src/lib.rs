@@ -71,7 +71,6 @@ macro_rules! wording {
 wording! {
     "tools.send_messages.description" => SendMessagesDescription { max },
     "tools.send_messages.param_messages" => SendMessagesParamMessages {},
-    "tools.send_messages.param_end_turn" => SendMessagesParamEndTurn {},
     "tools.send_messages.sent" => SendMessagesSent { id, text },
     "tools.send_messages.limit" => SendMessagesLimit { max, left },
     "tools.send_messages.rejected" => SendMessagesRejected { reason },
@@ -92,8 +91,9 @@ wording! {
     "tools.send_messages.needs_message" => SendMessagesNeedsMessage { name },
     "tools.send_messages.too_large" => SendMessagesTooLarge { name },
     "tools.send_messages.at_all" => SendMessagesAtAll {},
-    "tools.stay_silent.description" => StaySilentDescription {},
-    "tools.stay_silent.result" => StaySilentResult {},
+    "tools.end_turn.description" => EndTurnDescription {},
+    "tools.end_turn.ended" => EndTurnEnded {},
+    "tools.end_turn.not_ended" => EndTurnNotEnded { calls },
     "tools.search_history.description" => SearchHistoryDescription {},
     "tools.search_history.param_query" => SearchHistoryParamQuery {},
     "tools.search_history.param_speaker" => SearchHistoryParamSpeaker {},
@@ -518,7 +518,7 @@ mod tests {
             .render(),
             "at most 4 messages can be sent per run, so only 1 more now; nothing was sent"
         );
-        assert_eq!(say(Text::StaySilentResult {}), "staying silent");
+        assert_eq!(say(Text::EndTurnEnded {}), "your turn has ended");
         // A value is filled in once and never read again as a slot.
         let shown = say(Text::PromptGroupHand {
             text: "bring the {date} cake".to_owned(),

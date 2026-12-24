@@ -31,6 +31,9 @@ impl Default for RunLimits {
 pub struct Executed {
     pub name: String,
     pub result: ToolResult,
+    /// What the tool does; `None` for a tool that does not exist.
+    pub effect: Option<Effect>,
+    /// The call asked the run to end.
     pub ends_run: bool,
     pub latency: Duration,
 }
@@ -86,6 +89,7 @@ async fn run_one(tool: &dyn ErasedTool, call: &ToolCall, cx: &ToolCx<'_>) -> Exe
         Err(ToolError::Unavailable(message)) => failed(call, ErrorKind::Unavailable, message),
     };
     executed.latency = latency;
+    executed.effect = Some(tool.effect());
     executed
 }
 
@@ -97,6 +101,7 @@ fn result(call: &ToolCall, outcome: Outcome, text: String) -> Executed {
             outcome,
             content: vec![Part::Text(text)],
         },
+        effect: None,
         ends_run: false,
         latency: Duration::ZERO,
     }
@@ -114,6 +119,7 @@ fn success(call: &ToolCall, output: ToolOutput) -> Executed {
             outcome: Outcome::Ok,
             content: output.content,
         },
+        effect: None,
         ends_run: output.ends_run,
         latency: Duration::ZERO,
     }

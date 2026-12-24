@@ -238,7 +238,7 @@ async fn real_main() -> Result<bool, String> {
 
     let mut reports = Vec::new();
     let mut all_passed = true;
-    let (mut runs, mut reminded) = (0, 0);
+    let (mut runs, mut reminded, mut extra) = (0, 0, 0);
     for (name, scenario) in &scenarios {
         let mut attempts = Vec::new();
         for n in 1..=args.repeat.max(1) {
@@ -271,6 +271,7 @@ async fn real_main() -> Result<bool, String> {
             let fallback = attempt.run.as_ref().is_some_and(|r| r.reminded);
             runs += 1;
             reminded += usize::from(fallback);
+            extra += usize::from(attempt.run.as_ref().is_some_and(|r| r.extra_turn_to_end));
             println!(
                 "  checks {cp}/{ct}, rubric {rp}/{rt}{}",
                 if fallback {
@@ -303,6 +304,7 @@ async fn real_main() -> Result<bool, String> {
     )
     .map_err(|e| e.to_string())?;
     println!("runs that needed the reminder to call a tool: {reminded} of {runs}");
+    println!("runs that needed an extra turn only to end: {extra} of {runs}");
     println!("report: {}", dir.join("report.md").display());
     Ok(all_passed)
 }

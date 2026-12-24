@@ -24,7 +24,7 @@ use qbot_gateway::server::{GatewayServer, serve};
 use qbot_gateway::trigger::Nicknames;
 use qbot_llm::ReasoningEffort;
 use qbot_llm::fake::{FakeProvider, FakeReply, Step};
-use qbot_tools::SendMessages;
+use qbot_tools::{EndTurn, SendMessages};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::Message;
@@ -159,6 +159,8 @@ async fn rig_full(script: Vec<Step>, echo: Duration, spontaneous_chance: f64) ->
         provider: fake.clone(),
         tools: ToolSet::new()
             .with(SendMessages::new(delivery.clone(), 4))
+            .unwrap()
+            .with(EndTurn)
             .unwrap(),
         archive: world.clone() as Arc<dyn Archive>,
         log: world.clone() as Arc<dyn RunLog>,
@@ -266,7 +268,9 @@ async fn settle(rig: &Rig) {
 
 fn send_script(text: &str) -> Vec<Step> {
     vec![Step::Reply(
-        FakeReply::new().call("send_messages", json!({ "messages": [text] })),
+        FakeReply::new()
+            .call("send_messages", json!({ "messages": [text] }))
+            .call("end_turn", json!({})),
     )]
 }
 
@@ -351,18 +355,14 @@ async fn ack_and_echo(napcat: &mut Client, action: &Value, id: i64, segments: Va
 async fn a_dice_roll_is_requested_without_a_result_and_the_run_continues_from_the_platforms() {
     let rig = rig(vec![
         // A numbered marker is refused before anything reaches the platform...
-        Step::Reply(FakeReply::new().call(
-            "send_messages",
-            json!({ "messages": ["[dice:6]"], "end_turn": false }),
-        )),
+        Step::Reply(FakeReply::new().call("send_messages", json!({ "messages": ["[dice:6]"] }))),
         // ...so the model asks the platform to roll and waits for what it came up with...
-        Step::Reply(FakeReply::new().call(
-            "send_messages",
-            json!({ "messages": ["[dice]"], "end_turn": false }),
-        )),
+        Step::Reply(FakeReply::new().call("send_messages", json!({ "messages": ["[dice]"] }))),
         // ...and reacts to it.
         Step::Reply(
-            FakeReply::new().call("send_messages", json!({ "messages": ["two, you win"] })),
+            FakeReply::new()
+                .call("send_messages", json!({ "messages": ["two, you win"] }))
+                .call("end_turn", json!({})),
         ),
     ])
     .await;
@@ -749,7 +749,11 @@ async fn only_spontaneous_runs_are_one_per_group_and_other_runs_still_overlap_th
     let rig = rig_full(
         vec![
             // The spontaneous run speaks; its send is left unanswered, so it stays in flight.
-            Step::Reply(FakeReply::new().call("send_messages", json!({ "messages": ["oh nice"] }))),
+            Step::Reply(
+                FakeReply::new()
+                    .call("send_messages", json!({ "messages": ["oh nice"] }))
+                    .call("end_turn", json!({})),
+            ),
             // The addressed run that starts meanwhile.
             Step::Reply(FakeReply::new().text("hello")),
         ],

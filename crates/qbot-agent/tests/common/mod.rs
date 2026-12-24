@@ -83,7 +83,6 @@ impl Tool for Slow {
 pub struct SayArgs {
     pub text: Option<String>,
     pub dice: Option<bool>,
-    pub end_turn: Option<bool>,
 }
 
 /// A send tool over the `Delivery` port: claims a send slot, delivers, waits for the echo and
@@ -105,11 +104,10 @@ impl Tool for Say {
         vec![
             ("text", "The message.".into()),
             ("dice", "Roll a dice instead.".into()),
-            ("end_turn", "Whether the run ends after it.".into()),
         ]
     }
     fn effect(&self) -> Effect {
-        Effect::Write
+        Effect::Send
     }
     async fn call(&self, cx: &ToolCx<'_>, args: SayArgs) -> Result<ToolOutput, ToolError> {
         self.order.lock().unwrap().push("say".into());
@@ -134,8 +132,28 @@ impl Tool for Say {
             "sent [msg:{}] {}",
             delivered.echo.message.get(),
             delivered.echo.text
-        ))
-        .ends_run(args.end_turn.unwrap_or(true)))
+        )))
+    }
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct EndArgs {}
+
+/// Asks the run to end.
+pub struct End;
+
+#[async_trait]
+impl Tool for End {
+    type Args = EndArgs;
+    const NAME: &'static str = "end_turn";
+    fn description(&self) -> String {
+        "End the run".into()
+    }
+    fn effect(&self) -> Effect {
+        Effect::Read
+    }
+    async fn call(&self, _cx: &ToolCx<'_>, _args: EndArgs) -> Result<ToolOutput, ToolError> {
+        Ok(ToolOutput::default().ends_run(true))
     }
 }
 
@@ -160,6 +178,8 @@ pub fn tool_set(world: &Arc<SimWorld>, order: &Order, max_sends: u32) -> ToolSet
             order: order.clone(),
             max_sends,
         })
+        .unwrap()
+        .with(End)
         .unwrap()
 }
 
@@ -253,7 +273,13 @@ pub fn cfg(capacity: usize, concurrency: usize, deadline_secs: u64) -> Superviso
     }
 }
 
+/// A turn that sends `text` and ends the run.
 pub fn say(text: &str) -> FakeReply {
+    say_only(text).call("end_turn", json!({}))
+}
+
+/// A turn that sends `text` and leaves the run open.
+pub fn say_only(text: &str) -> FakeReply {
     FakeReply::new().call("say", json!({ "text": text }))
 }
 

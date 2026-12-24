@@ -59,8 +59,10 @@ paid API. Build the image with `docker build -f deploy/Dockerfile .`; deployment
   anywhere in Chinese text, a whole word in Latin), a quote of a bot line) to the supervisor.
 - **Runs:** `qbot-agent`. Every trigger or due task is its own run with its own deadline over an
   append-only transcript (`qbot-context`). The model speaks only through `send_messages`
-  (`{messages, end_turn?}`: QQ messages sent in order in the chat's marker syntax, each
-  waiting for its echo) or ends with `stay_silent`; text without a tool call gets one note and a forced tool turn. Every tool call
+  (`{messages}`: QQ messages sent in order in the chat's marker syntax, each waiting for its
+  echo) and ends the run with `end_turn`, normally in the same turn (alone, it is silence); another
+  call of that turn failing keeps the run going. Text without a tool call gets one note and a
+  forced tool turn, except right after a reply went out, when it ends the run. Every tool call
   executes (no dedup). Tools live in `qbot-tools` (and `open_images` in `qbot-media`).
 - **Providers:** `qbot-llm` is the only place vendors are named: text and vision through the
   Responses API (one adapter, for DeepSeek, which keeps no state), embeddings, Tavily search.

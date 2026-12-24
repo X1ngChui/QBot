@@ -345,7 +345,7 @@ async fn tool_specs_come_from_the_argument_types() {
         names,
         &[
             "send_messages",
-            "stay_silent",
+            "end_turn",
             "search_history",
             "schedule_task",
             "schedule_repeating_task",

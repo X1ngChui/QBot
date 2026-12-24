@@ -303,7 +303,11 @@ where
 }
 
 fn send(text: &str) -> Step {
-    Step::Reply(FakeReply::new().call("send_messages", json!({ "messages": [text] })))
+    Step::Reply(
+        FakeReply::new()
+            .call("send_messages", json!({ "messages": [text] }))
+            .call("end_turn", json!({})),
+    )
 }
 
 #[tokio::test]
@@ -328,7 +332,7 @@ async fn a_run_is_recorded_completely_on_postgres() {
     let record = s.log.record(report.run).await.unwrap().unwrap();
     assert_eq!(
         (record.end, record.turns, record.tool_calls, record.sends),
-        (Some(RunEnd::Delivered), Some(1), Some(1), Some(1))
+        (Some(RunEnd::Delivered), Some(1), Some(2), Some(1))
     );
     assert!(record.input_tokens.unwrap() > 0);
 
@@ -347,7 +351,7 @@ async fn a_run_is_recorded_completely_on_postgres() {
         [
             ("model".to_owned(), 1),
             ("run".to_owned(), 1),
-            ("tool".to_owned(), 1)
+            ("tool".to_owned(), 2)
         ]
     );
     let daily = sqlx::query(

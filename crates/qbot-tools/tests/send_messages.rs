@@ -173,12 +173,9 @@ async fn dice_results_come_back_through_the_echo_and_a_run_can_react() {
     let r = rig(vec![]);
     r.fake.push(reply(call(
         "send_messages",
-        json!({ "messages": [" [dice] "], "end_turn": false }),
+        json!({ "messages": [" [dice] "] }),
     )));
-    r.fake.push(reply(call(
-        "send_messages",
-        json!({ "messages": ["nice roll"] }),
-    )));
+    r.fake.push(reply(send_and_end(&["nice roll"])));
     let report = r.ask(1, 1, "roll a dice").await;
     let results = r.last_run_results();
     // The request carries no result: the segment has nowhere to put one.
@@ -196,7 +193,7 @@ async fn dice_results_come_back_through_the_echo_and_a_run_can_react() {
         .trim();
     let followup = format!("{:?}", r.fake.recorded()[1].conversation);
     assert!(followup.contains(observed), "{observed} in {followup}");
-    assert_eq!(report.end, RunEnd::Delivered, "end_turn defaults to true");
+    assert_eq!(report.end, RunEnd::Delivered);
     assert_eq!(report.turns, 2);
     assert_eq!(r.world.sent().len(), 2);
 }
@@ -323,13 +320,9 @@ async fn a_members_contact_card_is_sent_alone_and_only_for_members_of_this_chat(
     assert_eq!(r.world.sent(), [vec![OutSegment::Contact(account(2))]]);
 }
 
-/// One `send_messages` call with these messages, then done if it did not end the run.
-async fn batch(r: &Rig, messages: &[&str], end_turn: Option<bool>) -> qbot_agent::RunReport {
-    let mut args = json!({ "messages": messages });
-    if let Some(end) = end_turn {
-        args["end_turn"] = json!(end);
-    }
-    r.fake.push(reply(call("send_messages", args)));
+/// These messages and `end_turn` in one turn, then done if that did not end the run.
+async fn batch(r: &Rig, messages: &[&str]) -> qbot_agent::RunReport {
+    r.fake.push(reply(send_and_end(messages)));
     r.fake.push(done());
     r.ask(1, 1, "tell me about it").await
 }
@@ -348,10 +341,10 @@ fn texts(r: &Rig) -> Vec<String> {
 #[tokio::test]
 async fn one_call_sends_several_messages_in_order_and_reports_each() {
     let r = rig(vec![]);
-    let report = batch(&r, &["first part", "second part", "and the last"], None).await;
+    let report = batch(&r, &["first part", "second part", "and the last"]).await;
     assert_eq!(texts(&r), ["first part", "second part", "and the last"]);
     let results = r.last_run_results();
-    assert_eq!(results.len(), 1, "one tool call, one result");
+    assert_eq!(results.len(), 2, "one result for the send, one for the end");
     assert_eq!(results[0].outcome, Outcome::Ok);
     let lines: Vec<String> = text_of(&results[0]).lines().map(str::to_owned).collect();
     assert_eq!(lines.len(), 3);
@@ -369,7 +362,7 @@ async fn one_call_sends_several_messages_in_order_and_reports_each() {
         (report.sends, report.end, report.turns),
         (3, RunEnd::Delivered, 1)
     );
-    assert_eq!(report.tool_calls, 1);
+    assert_eq!(report.tool_calls, 2);
 }
 
 #[tokio::test]
@@ -378,9 +371,9 @@ async fn the_model_continues_only_after_every_message_is_echoed() {
     r.world.set_echo_delay(std::time::Duration::from_millis(50));
     r.fake.push(reply(call(
         "send_messages",
-        json!({ "messages": ["one", "two"], "end_turn": false }),
+        json!({ "messages": ["one", "two"] }),
     )));
-    r.fake.push(reply(call("stay_silent", json!({}))));
+    r.fake.push(reply(call("end_turn", json!({}))));
     let report = r.ask(1, 1, "go on").await;
     assert_eq!(report.sends, 2);
     // The next turn sees both delivered messages in the tool result, and no echo of them again
@@ -406,7 +399,7 @@ async fn the_model_continues_only_after_every_message_is_echoed() {
 async fn a_mistake_in_any_message_sends_none_of_them() {
     let r = rig(vec![]);
     r.world.say(2, 2, "hi");
-    batch(&r, &["fine", "[at:77] who?", "also fine"], None).await;
+    batch(&r, &["fine", "[at:77] who?", "also fine"]).await;
     assert!(r.world.sent().is_empty(), "nothing went out");
     let result = &r.last_run_results()[0];
     assert_eq!(result.outcome, Outcome::Refused(RefusalReason::NotAllowed));
@@ -417,7 +410,7 @@ async fn a_mistake_in_any_message_sends_none_of_them() {
     );
 
     let r = rig(vec![]);
-    batch(&r, &["ok", "[dice] and words"], None).await;
+    batch(&r, &["ok", "[dice] and words"]).await;
     assert!(r.world.sent().is_empty());
     assert_eq!(
         r.last_run_results()[0].outcome,
@@ -425,7 +418,7 @@ async fn a_mistake_in_any_message_sends_none_of_them() {
     );
 
     let r = rig(vec![]);
-    batch(&r, &[], None).await;
+    batch(&r, &[]).await;
     assert!(r.world.sent().is_empty());
     assert!(text_of(&r.last_run_results()[0]).contains("at least one message"));
 }
@@ -434,14 +427,8 @@ async fn a_mistake_in_any_message_sends_none_of_them() {
 async fn a_batch_larger_than_what_is_left_of_the_limit_is_refused_whole() {
     // The rig allows four messages a run: two now leave two.
     let r = rig(vec![]);
-    let two = call(
-        "send_messages",
-        json!({ "messages": ["a", "b"], "end_turn": false }),
-    );
-    let three = call(
-        "send_messages",
-        json!({ "messages": ["c", "d", "e"], "end_turn": false }),
-    );
+    let two = call("send_messages", json!({ "messages": ["a", "b"] }));
+    let three = call("send_messages", json!({ "messages": ["c", "d", "e"] }));
     r.fake.push(reply(two.clone()));
     r.fake.push(reply(three));
     r.fake.push(reply(two));
@@ -467,7 +454,7 @@ async fn a_failure_stops_the_batch_and_nothing_is_sent_twice() {
     let r = rig(vec![]);
     r.world
         .fail_send_after(1, DeliveryError::Rejected("muted".into()));
-    let report = batch(&r, &["one", "two", "three"], None).await;
+    let report = batch(&r, &["one", "two", "three"]).await;
     assert_eq!(texts(&r), ["one"]);
     let result = &r.last_run_results()[0];
     assert_eq!(result.outcome, Outcome::Error(ErrorKind::Execution));
@@ -492,7 +479,7 @@ async fn a_failure_stops_the_batch_and_nothing_is_sent_twice() {
     let r = rig(vec![]);
     r.world
         .fail_send_after(0, DeliveryError::Unconfirmed("no echo".into()));
-    let report = batch(&r, &["one", "two"], None).await;
+    let report = batch(&r, &["one", "two"]).await;
     assert!(r.world.sent().is_empty(), "the sim never delivered it");
     let text = text_of(&r.last_run_results()[0]);
     assert!(
@@ -506,7 +493,7 @@ async fn a_failure_stops_the_batch_and_nothing_is_sent_twice() {
     let r = rig(vec![]);
     r.world
         .fail_send_after(0, DeliveryError::Unavailable("gateway down".into()));
-    let report = batch(&r, &["one", "two"], None).await;
+    let report = batch(&r, &["one", "two"]).await;
     assert_eq!(
         r.last_run_results()[0].outcome,
         Outcome::Error(ErrorKind::Unavailable)
@@ -515,16 +502,13 @@ async fn a_failure_stops_the_batch_and_nothing_is_sent_twice() {
 }
 
 #[tokio::test]
-async fn end_turn_false_lets_the_run_go_on_after_a_batch_with_a_dice_roll() {
+async fn a_dice_roll_is_awaited_by_leaving_end_turn_out() {
     let r = rig(vec![]);
     r.fake.push(reply(call(
         "send_messages",
-        json!({ "messages": ["let's see", "[dice]"], "end_turn": false }),
+        json!({ "messages": ["let's see", "[dice]"] }),
     )));
-    r.fake.push(reply(call(
-        "send_messages",
-        json!({ "messages": ["there it is"] }),
-    )));
+    r.fake.push(reply(send_and_end(&["there it is"])));
     let report = r.ask(1, 1, "roll for me").await;
     assert_eq!(r.world.sent()[1], [OutSegment::Dice]);
     let first = text_of(&r.last_run_results()[0]);

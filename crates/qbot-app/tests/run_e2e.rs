@@ -431,10 +431,14 @@ where
 async fn a_platform_message_becomes_a_stored_reply_and_commands_change_behaviour() {
     let Some(db) = database().await else { return };
     let root = scratch();
-    let sim = Arc::new(SimServer::new([SimStep::Reply(FakeReply::new().call(
-        "send_messages",
-        json!({ "messages": ["hello from the model"] }),
-    ))]));
+    let sim = Arc::new(SimServer::new([SimStep::Reply(
+        FakeReply::new()
+            .call(
+                "send_messages",
+                json!({ "messages": ["hello from the model"] }),
+            )
+            .call("end_turn", json!({})),
+    )]));
     let llm = mock_llm(sim.clone()).await;
     let bot = start(&db, llm, &root, None).await;
     let pool = db.pool().await;
@@ -686,14 +690,20 @@ async fn pictures_and_voice_reach_the_model_as_words() {
         FakeReply::new().text("A red bicycle leaning against a brick wall"),
     )];
     script.push(SimStep::Reply(
-        FakeReply::new().call("send_messages", json!({ "messages": ["nice bike"] })),
+        FakeReply::new()
+            .call("send_messages", json!({ "messages": ["nice bike"] }))
+            .call("end_turn", json!({})),
     ));
     script.push(SimStep::Reply(
-        FakeReply::new().call("send_messages", json!({ "messages": ["got it"] })),
+        FakeReply::new()
+            .call("send_messages", json!({ "messages": ["got it"] }))
+            .call("end_turn", json!({})),
     ));
     // Used only when the voice part runs.
     script.push(SimStep::Reply(
-        FakeReply::new().call("send_messages", json!({ "messages": ["heard you"] })),
+        FakeReply::new()
+            .call("send_messages", json!({ "messages": ["heard you"] }))
+            .call("end_turn", json!({})),
     ));
     let sim = Arc::new(SimServer::new(script));
     let llm = mock_llm(sim.clone()).await;
@@ -1042,7 +1052,7 @@ async fn the_scheduled_batch_turns_archived_chat_into_stored_episodes() {
             json!({"decisions": [{"statement": "o1", "action": "new"}]}),
         )),
         // The reply run looks and stays silent.
-        SimStep::Reply(FakeReply::new().call("stay_silent", json!({}))),
+        SimStep::Reply(FakeReply::new().call("end_turn", json!({}))),
         // The second batch, numbering its own lines from 1.
         SimStep::Reply(FakeReply::new().call(
             "submit_episodes",
@@ -1288,7 +1298,9 @@ async fn the_model_can_open_a_picture_and_mentions_become_member_numbers() {
             json!({"pictures": [{"message": 1, "position": 1}]}),
         )),
         SimStep::Reply(
-            FakeReply::new().call("send_messages", json!({ "messages": ["it says Elm St"] })),
+            FakeReply::new()
+                .call("send_messages", json!({ "messages": ["it says Elm St"] }))
+                .call("end_turn", json!({})),
         ),
     ]));
     let llm = mock_llm(sim.clone()).await;
@@ -1363,7 +1375,9 @@ async fn a_repeating_task_runs_through_the_service_and_comes_due_again_as_the_sa
     let Some(db) = database().await else { return };
     let root = scratch();
     let sim = Arc::new(SimServer::new([SimStep::Reply(
-        FakeReply::new().call("send_messages", json!({ "messages": ["hourly status"] })),
+        FakeReply::new()
+            .call("send_messages", json!({ "messages": ["hourly status"] }))
+            .call("end_turn", json!({})),
     )]));
     let llm = mock_llm(sim.clone()).await;
     // A repeating task due in two seconds, and a one-shot task written as before the repeat

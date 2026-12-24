@@ -156,7 +156,7 @@ async fn overlapping_runs_in_one_group_are_independent() {
             .filter(|i| matches!(i, Item::ToolResult(_)))
             .count()
     };
-    assert_eq!((results(&a), results(&b)), (1, 1));
+    assert_eq!((results(&a), results(&b)), (2, 2), "its send and its end");
 }
 
 #[tokio::test(start_paused = true)]

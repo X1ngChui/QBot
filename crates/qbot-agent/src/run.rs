@@ -2,21 +2,24 @@
 //!
 //! The loop is deliberately small. It projects the transcript into the model's view, asks the
 //! provider, appends the answer, executes the requested tools, appends the results, folds in new
-//! chat, and repeats. It ends when the model stops calling tools, a tool ends the run, a limit
-//! is hit, the deadline passes, the provider fails, or the run is cancelled.
+//! chat, and repeats. It ends when the model stops calling tools or asks for the end and nothing
+//! in that turn failed, a limit is hit, the deadline passes, the provider fails, or the run is
+//! cancelled.
 
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
 use qbot_context::{
-    ChatBatch, ChatLine, Item, Meta, RunEnd, Summary, ToolCall, Transcript, Trim, project,
+    ChatBatch, ChatLine, Item, Meta, Outcome, Part, RunEnd, Summary, ToolCall, Transcript, Trim,
+    project,
 };
 use qbot_core::{Clock, GroupId, ItemSeq, RunId};
 use qbot_llm::{
     Attribution, Conversation, ForcedToolChoice, LlmError, Provider, Purpose, ReasoningEffort,
     Renderer, Request, ToolChoice, Usage, attributed,
 };
+use qbot_wording::{Text, say};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
@@ -24,8 +27,8 @@ use crate::env::{
     Archive, ArchiveCursor, OpenedContext, RunLog, RunSummary, Trigger, UsageDetail, UsageEvent,
     UsageSink,
 };
-use crate::executor::{RunLimits, execute_turn};
-use crate::tool::{ChatView, RunState, ToolCx, ToolSet};
+use crate::executor::{Executed, RunLimits, execute_turn};
+use crate::tool::{ChatView, Effect, RunState, ToolCx, ToolSet};
 
 /// Shared, immutable collaborators of every run.
 pub struct RunDeps {
@@ -92,6 +95,9 @@ struct Run<'a> {
     turns: u32,
     tool_calls: u32,
     error: Option<LlmError>,
+    /// The last turn only sent messages, and all of them went out: the reply is there, and what
+    /// is left is to end.
+    replied: bool,
     /// Whether the model was already told that its text was not delivered.
     nudged: bool,
     /// Reasoning was switched off for a forced turn; it stays off for the rest of the run, as
@@ -118,10 +124,24 @@ pub async fn execute(deps: &RunDeps, input: &RunInput, cancel: &CancellationToke
         error: None,
         raw_item: None,
         trimmed: 0,
+        replied: false,
         nudged: false,
         reasoning_off: false,
     };
     let mut end = run.drive().await.unwrap_or_else(|end| end);
+    // The reply was out and only the turn to end the run was missing: the run did its work, so
+    // it is recorded as delivered, not as a failure. The failed call itself is logged and
+    // accounted where it happened.
+    if run.replied && matches!(end, RunEnd::Deadline | RunEnd::ModelError) {
+        tracing::info!(
+            group = input.group.get(),
+            run = input.run.get(),
+            end = end.as_str(),
+            "the closing turn failed after the reply was sent"
+        );
+        end = RunEnd::Delivered;
+        run.error = None;
+    }
 
     // Whatever happened, leave a well-formed transcript: unresolved calls are interrupted.
     run.transcript.close_interrupted();
@@ -177,6 +197,10 @@ impl Run<'_> {
             let calls = self.model_turn(&specs, &choice).await?;
             choice = ToolChoice::Auto;
             if calls.is_empty() {
+                // Text after the reply went out is a closing remark, not a lost reply.
+                if self.replied {
+                    return Ok(RunEnd::Delivered);
+                }
                 // Text without a tool call was meant for the group but never reached it. Say so
                 // once and require a tool on the next turn: send it, or stay silent explicitly.
                 match &self.input.context.undelivered_note {
@@ -349,8 +373,10 @@ impl Run<'_> {
         Ok(calls)
     }
 
-    /// Execute the turn's calls. Returns whether a tool ended the run.
+    /// Execute the turn's calls. Returns whether the run ends: a call asked for it and no other
+    /// call of the turn failed or was refused, so the model never misses an error.
     async fn tool_turn(&mut self, calls: &[ToolCall]) -> Result<bool, RunEnd> {
+        self.replied = false;
         let cx = ToolCx {
             group: self.input.group,
             run: self.input.run,
@@ -379,8 +405,27 @@ impl Run<'_> {
         self.tool_calls = self
             .tool_calls
             .saturating_add(u32::try_from(calls.len()).unwrap_or(u32::MAX));
-        let mut ends_run = false;
-        for item in executed {
+        let ok = |item: &Executed| item.result.outcome == Outcome::Ok;
+        let failed: Vec<&str> = executed
+            .iter()
+            .filter(|item| !ok(item))
+            .map(|item| item.name.as_str())
+            .collect();
+        let ends_run = failed.is_empty() && executed.iter().any(|item| item.ends_run);
+        let end_result = if ends_run {
+            say(Text::EndTurnEnded {})
+        } else {
+            say(Text::EndTurnNotEnded {
+                calls: failed.join(", "),
+            })
+        };
+        self.replied = executed
+            .iter()
+            .all(|item| ok(item) && item.effect == Some(Effect::Send));
+        for mut item in executed {
+            if item.ends_run {
+                item.result.content = vec![Part::Text(end_result.clone())];
+            }
             self.deps.sink.record(UsageEvent {
                 group: self.input.group,
                 run: self.input.run,
@@ -391,7 +436,6 @@ impl Run<'_> {
                     outcome: item.result.outcome,
                 },
             });
-            ends_run |= item.ends_run;
             self.append(Item::ToolResult(item.result))?;
         }
         self.persist().await?;

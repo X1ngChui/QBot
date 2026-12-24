@@ -19,8 +19,6 @@ use serde::Deserialize;
 pub struct SendArgs {
     // The messages, in order, each in the chat's marker syntax.
     pub messages: Vec<String>,
-    // Whether the run ends after them (default true).
-    pub end_turn: Option<bool>,
 }
 
 #[derive(Clone)]
@@ -266,14 +264,11 @@ impl Tool for SendMessages {
     }
 
     fn parameters(&self) -> Vec<(&'static str, String)> {
-        vec![
-            ("messages", say(Text::SendMessagesParamMessages {})),
-            ("end_turn", say(Text::SendMessagesParamEndTurn {})),
-        ]
+        vec![("messages", say(Text::SendMessagesParamMessages {}))]
     }
 
     fn effect(&self) -> Effect {
-        Effect::Write
+        Effect::Send
     }
 
     /// Every message is checked before any is sent, so a mistake in one never leaves the group
@@ -332,31 +327,32 @@ impl Tool for SendMessages {
                 Err(error) => return Err(stopped(cx, error, sent, i, total)),
             }
         }
-        Ok(ToolOutput::text(sent.join("\n")).ends_run(args.end_turn.unwrap_or(true)))
+        Ok(ToolOutput::text(sent.join("\n")))
     }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
-pub struct StaySilentArgs {}
+pub struct EndTurnArgs {}
 
-/// Ends the run without saying anything: silence as a deliberate choice.
+/// Asks the run to end. In a run that sent nothing, that is choosing to stay silent.
 #[derive(Debug, Clone, Copy)]
-pub struct StaySilent;
+pub struct EndTurn;
 
 #[async_trait]
-impl Tool for StaySilent {
-    type Args = StaySilentArgs;
-    const NAME: &'static str = "stay_silent";
+impl Tool for EndTurn {
+    type Args = EndTurnArgs;
+    const NAME: &'static str = "end_turn";
 
     fn description(&self) -> String {
-        say(Text::StaySilentDescription {})
+        say(Text::EndTurnDescription {})
     }
 
     fn effect(&self) -> Effect {
         Effect::Read
     }
 
-    async fn call(&self, _cx: &ToolCx<'_>, _args: StaySilentArgs) -> Result<ToolOutput, ToolError> {
-        Ok(ToolOutput::text(say(Text::StaySilentResult {})).ends_run(true))
+    /// Whether the run ends depends on the turn's other calls, so the run loop writes the result.
+    async fn call(&self, _cx: &ToolCx<'_>, _args: EndTurnArgs) -> Result<ToolOutput, ToolError> {
+        Ok(ToolOutput::default().ends_run(true))
     }
 }

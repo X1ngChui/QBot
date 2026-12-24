@@ -1629,7 +1629,7 @@ async fn a_spontaneous_wake_names_no_sender_and_no_message() {
     let note = opened.trigger_note.unwrap();
     assert_eq!(note.role, InstructionRole::Trigger);
     assert!(note.text.contains("nobody addressed you"), "{}", note.text);
-    assert!(note.text.contains("stay_silent"));
+    assert!(note.text.contains("end_turn"));
     assert!(
         !note.text.contains("[msg:") && !note.text.contains("addressed you in"),
         "no message is the trigger: {}",

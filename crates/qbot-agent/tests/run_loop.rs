@@ -64,17 +64,110 @@ async fn a_send_ends_the_run_with_a_single_model_call() {
 }
 
 #[tokio::test]
-async fn end_turn_false_lets_the_model_continue_after_a_send() {
-    let first = FakeReply::new().call("say", json!({ "text": "one", "end_turn": false }));
+async fn text_after_a_successful_send_ends_the_run_quietly() {
     let h = harness(vec![
-        reply_ok(first),
+        reply_ok(say_only("one")),
         reply_ok(FakeReply::new().text("done")),
+    ]);
+    h.world.set_undelivered_note("Your text was not delivered.");
+    h.world.say(1, 1, "hello");
+    let report = run_once(&h, addressed(1, 101)).await;
+    assert_eq!(report.end, RunEnd::Delivered);
+    assert_eq!(report.turns, 2, "no note and no forced turn");
+    assert_eq!(h.world.sent().len(), 1, "assistant text is never delivered");
+}
+
+#[tokio::test]
+async fn text_after_anything_but_a_clean_send_still_gets_the_note() {
+    // The turn before the text also did something else, or its send failed.
+    let mixed = say_only("one").call("echo", json!({ "text": "x" }));
+    for (first, fails) in [(mixed, false), (say_only("one"), true)] {
+        let h = harness(vec![
+            reply_ok(first),
+            reply_ok(FakeReply::new().text("and another thing")),
+            reply_ok(FakeReply::new().call("end_turn", json!({}))),
+        ]);
+        h.world.set_undelivered_note("Your text was not delivered.");
+        h.world.say(1, 1, "hello");
+        if fails {
+            h.world
+                .fail_next_send(qbot_agent::DeliveryError::Rejected("muted".into()));
+        }
+        let report = run_once(&h, addressed(1, 101)).await;
+        assert_eq!(report.turns, 3);
+        assert_eq!(
+            h.fake.recorded()[2].tool_choice,
+            qbot_llm::ToolChoice::Required
+        );
+    }
+}
+
+#[tokio::test]
+async fn end_turn_alone_sends_nothing_and_says_it_ended() {
+    let h = harness(vec![reply_ok(FakeReply::new().call("end_turn", json!({})))]);
+    h.world.say(1, 1, "hello");
+    let report = run_once(&h, addressed(1, 101)).await;
+    assert_eq!((report.end, report.turns), (RunEnd::Completed, 1));
+    assert!(h.world.sent().is_empty());
+    assert_eq!(text_of(tool_results(&report)[0].0), "your turn has ended");
+}
+
+#[tokio::test]
+async fn a_failure_in_the_same_turn_cancels_the_end_and_the_result_says_why() {
+    // Whatever failed, and wherever end_turn stands among the calls.
+    let failing_send = FakeReply::new()
+        .call("end_turn", json!({}))
+        .call("say", json!({ "text": "lost" }));
+    let failing_read = say_only("fine")
+        .call("echo", json!({ "wrong": 1 }))
+        .call("end_turn", json!({}));
+    for (turn, failed, index, sent) in [(failing_send, "say", 0, 1), (failing_read, "echo", 2, 2)] {
+        let h = harness(vec![reply_ok(turn), reply_ok(say("again"))]);
+        h.world.say(1, 1, "hello");
+        if failed == "say" {
+            h.world
+                .fail_next_send(qbot_agent::DeliveryError::Rejected("muted".into()));
+        }
+        let report = run_once(&h, addressed(1, 101)).await;
+        assert_eq!((report.end, report.turns), (RunEnd::Delivered, 2));
+        let results = tool_results(&report);
+        let told = text_of(results[index].0);
+        assert!(
+            told.contains("has not ended") && told.contains(failed),
+            "{told}"
+        );
+        assert_eq!(h.world.sent().len(), sent);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_closing_turn_that_fails_leaves_a_delivered_run() {
+    // The model call after the reply fails.
+    let h = harness(vec![
+        reply_ok(say_only("the answer")),
+        Step::Fail(LlmError::Timeout),
     ]);
     h.world.say(1, 1, "hello");
     let report = run_once(&h, addressed(1, 101)).await;
-    assert_eq!(report.end, RunEnd::Completed);
-    assert_eq!(report.turns, 2);
-    assert_eq!(h.world.sent().len(), 1, "assistant text is never delivered");
+    assert_eq!(report.end, RunEnd::Delivered);
+    assert!(report.error.is_none(), "not recorded as a failed reply");
+    assert_eq!(h.world.sent().len(), 1, "nothing else reached the group");
+
+    // Without a reply it is a failure as before.
+    let h = harness(vec![Step::Fail(LlmError::Timeout)]);
+    h.world.say(1, 1, "hello");
+    let report = run_once(&h, addressed(1, 101)).await;
+    assert_eq!(report.end, RunEnd::ModelError);
+
+    // So is one that failed after the run went on to something else.
+    let h = harness(vec![
+        reply_ok(say_only("let me look")),
+        reply_ok(FakeReply::new().call("echo", json!({ "text": "x" }))),
+        Step::Fail(LlmError::Timeout),
+    ]);
+    h.world.say(1, 1, "hello");
+    let report = run_once(&h, addressed(1, 101)).await;
+    assert_eq!(report.end, RunEnd::ModelError);
 }
 
 #[tokio::test]
@@ -90,9 +183,9 @@ async fn a_tool_free_turn_ends_silently() {
 #[tokio::test(start_paused = true)]
 async fn reads_run_concurrently_and_sends_run_after_them_in_call_order() {
     let turn = FakeReply::new()
-        .call("say", json!({ "text": "first", "end_turn": false }))
+        .call("say", json!({ "text": "first" }))
         .call("slow", json!({ "ms": 1000 }))
-        .call("say", json!({ "text": "second", "end_turn": false }))
+        .call("say", json!({ "text": "second" }))
         .call("slow", json!({ "ms": 1000 }))
         .call("echo", json!({ "text": "x" }));
     let h = harness(vec![
@@ -202,8 +295,8 @@ async fn a_send_beyond_the_limit_is_refused_by_the_tool_not_the_loop() {
         vec![
             reply_ok(
                 FakeReply::new()
-                    .call("say", json!({"text":"a","end_turn":false}))
-                    .call("say", json!({"text":"b","end_turn":false})),
+                    .call("say", json!({"text":"a"}))
+                    .call("say", json!({"text":"b"})),
             ),
             reply_ok(FakeReply::new().text("done")),
         ],
@@ -223,7 +316,7 @@ async fn a_send_beyond_the_limit_is_refused_by_the_tool_not_the_loop() {
 
 #[tokio::test]
 async fn new_chat_is_folded_in_between_turns_without_duplicating_the_echo() {
-    let first = FakeReply::new().call("say", json!({ "text": "hello back", "end_turn": false }));
+    let first = FakeReply::new().call("say", json!({ "text": "hello back" }));
     let h = harness(vec![
         reply_ok(first),
         reply_ok(FakeReply::new().text("done")),
@@ -231,7 +324,7 @@ async fn new_chat_is_folded_in_between_turns_without_duplicating_the_echo() {
     h.world.say(1, 1, "hello");
     h.world.chatter_after_next_send(2, 2, "me too");
     let report = run_once(&h, addressed(1, 101)).await;
-    assert_eq!(report.end, RunEnd::Completed);
+    assert_eq!(report.end, RunEnd::Delivered);
 
     let second_request = &h.fake.recorded()[1].conversation;
     let rendered: Vec<String> = second_request
@@ -266,7 +359,7 @@ async fn new_chat_is_folded_in_between_turns_without_duplicating_the_echo() {
 
 #[tokio::test]
 async fn dice_results_are_observed_through_the_echo() {
-    let first = FakeReply::new().call("say", json!({ "dice": true, "end_turn": false }));
+    let first = FakeReply::new().call("say", json!({ "dice": true }));
     let h = harness(vec![
         reply_ok(first),
         reply_ok(FakeReply::new().text("nice roll")),
@@ -284,7 +377,7 @@ async fn dice_results_are_observed_through_the_echo() {
         [OutSegment::Dice],
         "the request has no result"
     );
-    assert_eq!(report.end, RunEnd::Completed);
+    assert_eq!(report.end, RunEnd::Delivered);
 }
 
 #[tokio::test]
@@ -430,7 +523,7 @@ async fn the_prefix_and_tools_stay_identical_across_turns() {
 #[tokio::test]
 async fn earlier_turns_are_never_rewritten_so_every_request_extends_the_last() {
     let script = vec![
-        reply_ok(FakeReply::new().call("say", json!({"text":"hello","end_turn":false}))),
+        reply_ok(FakeReply::new().call("say", json!({"text":"hello"}))),
         reply_ok(FakeReply::new().call("echo", json!({"text":"x"}))),
         reply_ok(FakeReply::new().call("echo", json!({"text":"y"}))),
         reply_ok(FakeReply::new().text("done")),
@@ -491,7 +584,7 @@ async fn usage_events_cover_models_tools_and_the_run() {
         })
         .collect();
     assert_eq!(models, 2);
-    assert_eq!(tools, ["echo", "say"]);
+    assert_eq!(tools, ["echo", "say", "end_turn"]);
     match &events.last().unwrap().detail {
         UsageDetail::RunEnded {
             end,
@@ -499,7 +592,7 @@ async fn usage_events_cover_models_tools_and_the_run() {
             turns,
             tool_calls,
         } => {
-            assert_eq!((*end, *turns, *tool_calls), (RunEnd::Delivered, 2, 2));
+            assert_eq!((*end, *turns, *tool_calls), (RunEnd::Delivered, 2, 3));
             assert_eq!(*usage, report.usage);
             assert!(usage.input_tokens > 0);
         }

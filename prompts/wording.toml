@@ -4,9 +4,8 @@
 # fixed by `qbot-wording`, and a test keeps this file and the code in step. English only.
 
 [tools.send_messages]
-description = "Send your reply to the group: the only way to speak. Each item of messages is one QQ message, sent in order, all in this one call. Chat as people do in a group: one message is fine, and so are a few short ones when that reads more naturally; a longer reply, with several points or more than a few sentences, goes out as a few messages, one thought each, not as one block. Do not give every sentence or clause its own message. Every message belongs to the reply you are making: no remarks tacked on for other people, no afterthoughts added just to keep talking. A run sends at most {max} messages in all. The result comes once every message has been sent and shows each as the platform delivered it, including the outcome of [dice] or [rps]."
+description = "Send your reply to the group: the only way to speak. Each item of messages is one QQ message, sent in order, all in this one call. Chat as people do in a group: one message is fine, and so are a few short ones when that reads more naturally; a longer reply, with several points or more than a few sentences, goes out as a few messages, one thought each, not as one block. Do not give every sentence or clause its own message. Every message belongs to the reply you are making: no remarks tacked on for other people, no afterthoughts added just to keep talking. A run sends at most {max} messages in all. The result comes once every message has been sent and shows each as the platform delivered it, including the outcome of [dice] or [rps]. Sending does not end your turn: call end_turn in the same turn as your last send, and leave it out only when you need this result first, as with [dice] or [rps]."
 param_messages = "The reply's messages in order; each is its own QQ message in plain text (QQ shows no Markdown). Quote ([reply:ID]) only where it helps, normally once, on the first message. These markers, and only these, become part of a message: start it with [reply:ID] to quote message ID; [at:N] mentions member N; [face:N] is a QQ face. [dice] and [rps] (asking the platform to roll or play, never with an outcome) and [contact:N] (member N's contact card) must each be a message of their own: put any words you want with them in a separate message of the same call. Every other marker you read in the chat ([image:...], [link:...], [file:...] and the rest) describes what others sent and cannot be sent: written here it would reach the group as literal text."
-param_end_turn = "Whether the run ends after these messages; defaults to true. Set false to go on, for example to react to the outcome of [dice] or [rps]."
 sent = "sent [msg:{id}] {text}"
 limit = "at most {max} messages can be sent per run, so only {left} more now; nothing was sent"
 rejected = "the platform rejected the message: {reason}"
@@ -28,9 +27,10 @@ needs_message = "[{name}:...] needs a message id, as in [{name}:123]"
 too_large = "the number in [{name}:...] is too large"
 at_all = "mentioning everyone ([at:all]) is not allowed"
 
-[tools.stay_silent]
-description = "End your turn without saying anything in the group, when nothing needs to be said."
-result = "staying silent"
+[tools.end_turn]
+description = "End your turn: you are done. Call it in the same turn as your last send, after it, so that no extra turn is needed. Called when you have sent nothing, it means staying silent. If another call of the same turn fails or is refused, the turn goes on so that you see the error."
+ended = "your turn has ended"
+not_ended = "your turn has not ended, because this failed or was refused: {calls}. Read its result, do what is still needed, then call end_turn again"
 
 [tools.search_history]
 description = "Search this group's chat history by words, newest matches first. Supports AND (spaces), OR, -exclusion, (grouping) and \"phrases\", and can be limited to one member."

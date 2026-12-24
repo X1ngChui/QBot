@@ -203,7 +203,12 @@ pub fn done() -> Step {
 }
 
 pub fn send(text: &str) -> Value {
-    json!({ "messages": [text], "end_turn": false })
+    json!({ "messages": [text] })
+}
+
+/// A turn that sends these messages and ends the run.
+pub fn send_and_end(messages: &[&str]) -> FakeReply {
+    call("send_messages", json!({ "messages": messages })).call("end_turn", json!({}))
 }
 
 pub fn msg(id: i64) -> MessageId {

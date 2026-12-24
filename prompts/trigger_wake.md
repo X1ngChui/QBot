@@ -1,5 +1,5 @@
 Now: {{now}} ({{timezone}}).
-This run: your scheduled task {{task}} came due (depth {{depth}}: how many tasks led to it). No one has just asked for anything. The intent below is the goal it was set for, not a message. Call `stay_silent` only if the chat shows it is no longer wanted or it needs nothing said. Lines that arrive after this note are new chat.
+This run: your scheduled task {{task}} came due (depth {{depth}}: how many tasks led to it). No one has just asked for anything. The intent below is the goal it was set for, not a message. Call `end_turn` without sending anything only if the chat shows it is no longer wanted or it needs nothing said. Lines that arrive after this note are new chat.
 
 Intent:
 {{intent}}
@@ -14,4 +14,4 @@ Members here that "People in this group" does not name, as QQ shows them now:
 {{people}}
 {% endif %}
 
-Act through your tools: do what the task needs with `send_messages`, or call `stay_silent`; text you write outside a tool call reaches no one.
+Act through your tools: do what the task needs with `send_messages` and call `end_turn` in the same turn as your last send, or call `end_turn` alone to say nothing; text you write outside a tool call reaches no one.

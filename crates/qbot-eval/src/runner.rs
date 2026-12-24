@@ -146,6 +146,7 @@ fn has_member_handle(text: &str) -> bool {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     #[test]
     fn receive_only_markers_are_found_and_send_markers_are_not() {
@@ -154,6 +155,37 @@ mod tests {
             ["image", "link"]
         );
         assert!(super::read_only_markers("arr[0] [sic] https://x.example/[1]").is_empty());
+    }
+
+    #[test]
+    fn a_turn_that_only_ends_after_a_reply_is_counted() {
+        use qbot_context::{AssistantPart, AssistantTurn, Item, ToolCall};
+        let turn = |names: &[&str]| {
+            Item::Assistant(AssistantTurn::new(
+                names
+                    .iter()
+                    .enumerate()
+                    .map(|(i, name)| {
+                        AssistantPart::Call(ToolCall {
+                            id: qbot_core::CallId::new(format!("c{i}")).unwrap(),
+                            name: (*name).to_owned(),
+                            arguments: serde_json::json!({}),
+                        })
+                    })
+                    .collect(),
+            ))
+        };
+        let send = || turn(&["send_messages"]);
+        assert!(super::extra_turn_to_end(&[send(), turn(&["end_turn"])], 1));
+        assert!(super::extra_turn_to_end(&[send(), turn(&[])], 1));
+        assert!(!super::extra_turn_to_end(
+            &[turn(&["send_messages", "end_turn"])],
+            1
+        ));
+        assert!(
+            !super::extra_turn_to_end(&[turn(&["end_turn"])], 0),
+            "silence"
+        );
     }
 
     use super::has_member_handle;
@@ -204,6 +236,9 @@ pub struct RunResult {
     /// A turn ended in text alone, so the run reminded the model and forced a tool call: the
     /// fallback, not the normal path.
     pub reminded: bool,
+    /// The last model turn only ended a run that had already sent its reply: a call the model
+    /// could have saved by ending in the same turn as its last send.
+    pub extra_turn_to_end: bool,
     pub checks: Vec<Check>,
     pub input_tokens: u32,
     pub output_tokens: u32,
@@ -632,6 +667,7 @@ impl Runner {
                 calls,
                 undelivered,
                 reminded,
+                extra_turn_to_end: extra_turn_to_end(report.transcript.items(), report.sends),
                 checks,
                 input_tokens,
                 output_tokens,
@@ -639,6 +675,15 @@ impl Runner {
             world.lines(),
         ))
     }
+}
+
+/// Whether the last model turn did nothing but end a run that had already spoken.
+fn extra_turn_to_end(items: &[Item], sends: u32) -> bool {
+    let last = items.iter().rev().find_map(|item| match item {
+        Item::Assistant(turn) => Some(turn),
+        _ => None,
+    });
+    sends > 0 && last.is_some_and(|turn| turn.calls().all(|call| call.name == "end_turn"))
 }
 
 fn calls(items: &[Item]) -> Vec<CallRecord> {

@@ -203,7 +203,7 @@ scheduler and memory depend on no database or platform. Its Postgres adapter liv
   `[dice result:N]`, QQ's hand number (1 paper, 2 scissors, 3 rock) as `[rps result:HAND]`, and
   an unreadable one as the bare `[dice]` / `[rps]`. The send tool refuses any dice or
   rock-paper-scissors marker that carries a value, so the model can neither choose an outcome nor
-  post text that imitates one; it reacts to the result in the tool result, with `end_turn: false`.
+  post text that imitates one; it reacts to the result in the tool result, leaving `end_turn` for then.
 
 ## 5. The conversation model (`qbot-context`)
 
@@ -243,7 +243,7 @@ enum Outcome { Ok, Error(ErrorKind), Refused(RefusalReason), Interrupted }
     means no @ of the bot, no nickname, no quote of a bot line and not a command; a message to
     another member (`@B ...`) counts. On a hit, a run starts after the group's media in flight
     is described. It has no initiator and no triggering message, and its note says so: nobody
-    is waiting for an answer, and `stay_silent` is the usual outcome. The supervisor admits at
+    is waiting for an answer, and `end_turn` with nothing sent is the usual outcome. The supervisor admits at
     most one spontaneous run per group at a time, so a lively chat cannot start several that
     talk over each other. That rule is for spontaneous runs only: addressed and scheduled runs
     start and overlap as always, also while a spontaneous run is under way.
@@ -275,11 +275,11 @@ enum Outcome { Ok, Error(ErrorKind), Refused(RefusalReason), Interrupted }
   to stay silent if that reply already answers it.
 - **Run loop.** Project, call the model, append, execute the calls, append the results, then the
   chat that arrived. A turn with no tool call ends the run, except as below. The run also ends on
-  a tool that ends it (`send_messages` by default, `stay_silent`), the deadline, `max_turns`, or a
+  `end_turn` (below), the deadline, `max_turns`, or a
   model error. A run that ends on a model or environment error (the archive, the run log, an
   opened context) logs the cause as a warning; its record keeps the end and the error class.
   Every run logs one INFO line when it ends (trigger, end, duration, turns, sends, tokens).
-- **Speaking.** Only `send_messages` reaches the group: `{messages: [text, ..], end_turn?}`, each
+- **Speaking.** Only `send_messages` reaches the group: `{messages: [text, ..]}`, each
   item one QQ message in the chat's own marker syntax (`[reply:ID]` first, `[at:N]`,
   `[face:N]`; `[dice]`, `[rps]`, `[contact:N]` alone, never a game result), parsed strictly with
   an explanation for every mistake. The model decides how many messages a reply is and where it
@@ -289,8 +289,7 @@ enum Outcome { Ok, Error(ErrorKind), Refused(RefusalReason), Interrupted }
   echo, and the call returns only when all have their outcome; its result shows each message as
   delivered. The first failure stops the batch: what was sent is listed, the failing message is
   reported as not sent or unconfirmed, the rest as not sent, and nothing is retried. The limit
-  counts messages, not calls, and a successful call ends the run unless `end_turn` is false.
-  `stay_silent` makes silence explicit. `[at:N]` and `[contact:N]` may name only a member the
+  counts messages, not calls. `[at:N]` and `[contact:N]` may name only a member the
   run's context names (`OpenedContext::members`): someone who speaks in the visible chat, is
   mentioned in it, is named in a task's intent as `member:N`, or is listed on the roster, or
   wrote a line `search_history` or `read_episode` showed in this run, or was described by
@@ -308,10 +307,21 @@ enum Outcome { Ok, Error(ErrorKind), Refused(RefusalReason), Interrupted }
   `deepseek_forced_tool_choice_with_thinking_on_the_real_api` measures it). In thinking mode the model tends to answer in plain text when the
   request ends on chat rather than on an instruction (6 of 6 replays of a real reply request,
   against 0 of 6 without thinking), so every trigger note ends by saying to reply through
-  `send_messages` or `stay_silent`; with that line, 11 of 12 replays called a tool directly.
-- **Undelivered text, the fallback.** A turn that still ends with text but no tool call wrote
-  something nobody saw. The run logs it, appends one note (`prompts/undelivered_note.md`) and
-  asks for one more turn with a forced tool choice, so a written reply is never lost and
+  a send or `end_turn`; with that line (then naming `send_messages` or the former `stay_silent`), 11 of 12 replays called a tool directly.
+- **Ending.** Sending does not end a run; `end_turn` does, and in a run that sent nothing it is
+  silence made explicit. The prompts ask for it in the same turn as the last send, so a normal reply
+  is one model call; it is left out only when a result is needed first. The run loop decides once
+  every call of the turn has finished: if any other call failed or was refused, the run goes on so
+  the model sees the error, and the result of `end_turn` says which it was. When the model forgets
+  it (the last turn only sent messages and all went out), a turn without a tool call ends the run,
+  its text a closing remark nobody needs. If that closing turn meets the deadline or a model error
+  instead, the reply is there all the same: the run is recorded as `delivered`, without an error
+  class, so neither the daily report nor `/tasks` shows a failure; the failed model call is still
+  logged and counted among the provider calls. Nothing is sent again. `qbot-eval` reports how many
+  runs needed a turn only to end.
+- **Undelivered text, the fallback.** In every other case, a turn that ends with text but no tool
+  call wrote something nobody saw. The run logs it, appends one note (`prompts/undelivered_note.md`)
+  and asks for one more turn with a forced tool choice, so a written reply is never lost and
   narration is never delivered. `qbot-eval` reports how many runs needed it.
 - **Forced tool choice is a provider capability** (`ForcedToolChoice`). DeepSeek refuses a
   forced choice with reasoning on, and refuses a reasoning turn after one without it (both

@@ -20,9 +20,11 @@ use crate::env::Trigger;
 pub enum Effect {
     /// No side effects; runs concurrently with other reads.
     Read,
-    /// Changes something (sends a message, schedules a task); runs one at a time in call order,
-    /// after the reads.
+    /// Changes something (schedules a task); runs one at a time in call order, after the reads.
     Write,
+    /// Sends to the group; scheduled as a write. A run whose last calls all sent something has
+    /// replied and may simply stop (see the run loop).
+    Send,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -52,7 +54,8 @@ impl ToolError {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ToolOutput {
     pub content: Vec<Part>,
-    /// The run ends after this turn without another model call.
+    /// Asks the run to end after this turn. The run loop decides, once every call of the turn has
+    /// finished, and writes the result the model sees.
     pub ends_run: bool,
 }
 

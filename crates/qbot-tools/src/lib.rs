@@ -19,7 +19,7 @@ pub use memory::{
 };
 pub use query::parse_query;
 pub use search::{SearchArgs, SearchHistory, SearchSettings};
-pub use send::{SendArgs, SendMessages, StaySilent, StaySilentArgs};
+pub use send::{EndTurn, EndTurnArgs, SendArgs, SendMessages};
 pub use tasks::{
     CancelScheduledTask, ListArgs, ListScheduledTasks, ScheduleArgs, ScheduleRepeatingArgs,
     ScheduleRepeatingTask, ScheduleTask, TaskRef, UpdateArgs, UpdateScheduledTask,
@@ -43,7 +43,7 @@ pub fn standard_tools(
 ) -> Result<ToolSet, ToolSetError> {
     ToolSet::new()
         .with(SendMessages::new(delivery, settings.max_sends_per_run))?
-        .with(StaySilent)?
+        .with(EndTurn)?
         .with(SearchHistory::new(archive, settings.search))?
         .with(ScheduleTask(tasks.clone()))?
         .with(ScheduleRepeatingTask(tasks.clone()))?
