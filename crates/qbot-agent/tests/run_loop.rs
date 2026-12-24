@@ -134,17 +134,6 @@ async fn text_beside_end_turn_does_not_end_the_run() {
 }
 
 #[tokio::test]
-async fn text_after_a_send_gets_the_note_like_any_other() {
-    let (h, report) = run_script(vec![say_only("one"), FakeReply::new().text("done"), end()]).await;
-    assert_eq!((report.end, report.turns), (RunEnd::Delivered, 3));
-    assert_eq!(
-        h.fake.recorded()[2].tool_choice,
-        qbot_llm::ToolChoice::Required
-    );
-    assert_eq!(h.world.sent().len(), 1);
-}
-
-#[tokio::test]
 async fn a_model_that_keeps_adding_text_stops_at_max_turns_having_sent_nothing() {
     let noisy = || reply_ok(say("hi").text("hi"));
     let h = harness_with(
@@ -157,21 +146,6 @@ async fn a_model_that_keeps_adding_text_stops_at_max_turns_having_sent_nothing()
     assert_eq!((report.end, report.turns), (RunEnd::StepLimit, 3));
     assert_eq!((report.rejected, report.sends), (3, 0));
     assert!(h.world.sent().is_empty());
-}
-
-#[tokio::test]
-async fn text_alone_gets_the_note_every_time() {
-    let text = || FakeReply::new().text("hi");
-    let lookup = FakeReply::new().call("echo", json!({ "text": "x" }));
-    let (h, report) = run_script(vec![text(), lookup, text(), say("hi")]).await;
-    assert_eq!((report.end, report.rejected), (RunEnd::Delivered, 2));
-    let forced = h
-        .fake
-        .recorded()
-        .iter()
-        .map(|r| r.tool_choice == qbot_llm::ToolChoice::Required)
-        .collect::<Vec<_>>();
-    assert_eq!(forced, [false, true, false, true]);
 }
 
 #[tokio::test]
@@ -833,25 +807,30 @@ async fn older_batches_are_shown_as_their_summaries_from_the_first_request() {
 }
 
 #[tokio::test]
-async fn text_without_a_tool_call_is_pointed_out_once_and_the_next_turn_must_call_a_tool() {
+async fn text_without_a_tool_call_gets_the_note_every_time_and_the_next_turn_must_call_a_tool() {
+    let text = || reply_ok(FakeReply::new().text("sure, see you at eight"));
     let h = harness(vec![
-        reply_ok(FakeReply::new().text("sure, see you at eight")),
-        reply_ok(say("sure, see you at eight")),
+        text(),
+        reply_ok(FakeReply::new().call("echo", json!({ "text": "x" }))),
+        text(),
+        reply_ok(say_only("sure, see you at eight")),
+        // After a send as before one.
+        text(),
+        reply_ok(end()),
     ]);
     h.world.set_undelivered_note("Your text was not delivered.");
     h.world.say(1, 1, "are we meeting tonight?");
     let report = run_once(&h, addressed(1, 101)).await;
 
-    assert_eq!(report.end, RunEnd::Delivered);
-    assert_eq!(h.world.sent().len(), 1, "the reply reached the group");
+    assert_eq!((report.end, report.turns), (RunEnd::Delivered, 6));
+    assert_eq!(report.rejected, 3);
+    assert_eq!(h.world.sent().len(), 1, "the reply reached the group once");
     let recorded = h.fake.recorded();
-    assert_eq!(recorded.len(), 2);
-    assert_eq!(recorded[0].tool_choice, qbot_llm::ToolChoice::Auto);
-    assert_eq!(
-        recorded[1].tool_choice,
-        qbot_llm::ToolChoice::Required,
-        "the follow-up turn must call a tool"
-    );
+    let forced: Vec<_> = recorded
+        .iter()
+        .map(|r| r.tool_choice == qbot_llm::ToolChoice::Required)
+        .collect();
+    assert_eq!(forced, [false, true, false, true, false, true]);
     assert!(
         format!("{:?}", recorded[1].conversation).contains("Your text was not delivered."),
         "the model is told why"
