@@ -13,7 +13,7 @@ use qbot_agent::{
     Archive, ContextSource, Delivery, DeliveryError, EnvError, GroupPolicy, OutSegment, RunDeps,
     RunLimits, RunLog, Supervisor, SupervisorConfig, ToolSet,
 };
-use qbot_context::{ChatLine, Speaker};
+use qbot_context::{ChatLine, RunEnd, Speaker};
 use qbot_core::{AccountId, GroupId, MemberNo, MessageId, SystemClock};
 use qbot_gateway::bridge::Bridge;
 use qbot_gateway::delivery::{DeliveryTimeouts, OneBotDelivery};
@@ -24,7 +24,7 @@ use qbot_gateway::server::{GatewayServer, serve};
 use qbot_gateway::trigger::Nicknames;
 use qbot_llm::ReasoningEffort;
 use qbot_llm::fake::{FakeProvider, FakeReply, Step};
-use qbot_tools::{EndTurn, SendMessages};
+use qbot_tools::{EndTurn, SendMessages, SendTypst, TypesetError, Typesetter};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::Message;
@@ -37,6 +37,8 @@ const GROUP: i64 = 900;
 #[derive(Default)]
 struct MemoryIntake {
     lines: Mutex<Vec<Incoming>>,
+    /// Make replacing a picture fail.
+    fail_pictures: Mutex<bool>,
 }
 
 #[async_trait]
@@ -104,6 +106,36 @@ impl Intake for MemoryIntake {
         line.media.clear();
         Ok(true)
     }
+
+    async fn replace_own_picture(
+        &self,
+        group: GroupId,
+        ordinal: u64,
+        replacement: &str,
+    ) -> Result<Option<String>, EnvError> {
+        if *self.fail_pictures.lock().unwrap() {
+            return Err(EnvError("the database is away".into()));
+        }
+        let mut lines = self.lines.lock().unwrap();
+        let line = &mut lines[ordinal as usize - 1];
+        assert!(line.group == group && line.author.is_none());
+        let Some(text) = qbot_core::marker::fill(&line.text, "image", 0, replacement) else {
+            return Ok(None);
+        };
+        line.text = text.clone();
+        line.media.clear();
+        Ok(Some(text))
+    }
+}
+
+/// A typesetter whose picture is the source's bytes.
+struct Sketch;
+
+#[async_trait]
+impl Typesetter for Sketch {
+    async fn draw(&self, source: &str) -> Result<Vec<u8>, TypesetError> {
+        Ok(source.as_bytes().to_vec())
+    }
 }
 
 #[derive(Default)]
@@ -149,9 +181,11 @@ async fn rig_full(script: Vec<Step>, echo: Duration, spontaneous_chance: f64) ->
         action: Duration::from_secs(5),
         echo,
     };
+    let intake = Arc::new(MemoryIntake::default());
     let delivery = Arc::new(OneBotDelivery::new(
         bridge.clone(),
         echoes.clone(),
+        intake.clone(),
         timeouts,
     ));
     let fake = Arc::new(FakeProvider::new(script));
@@ -159,6 +193,8 @@ async fn rig_full(script: Vec<Step>, echo: Duration, spontaneous_chance: f64) ->
         provider: fake.clone(),
         tools: ToolSet::new()
             .with(SendMessages::new(delivery.clone(), 4))
+            .unwrap()
+            .with(SendTypst::new(delivery.clone(), 4, Arc::new(Sketch)))
             .unwrap()
             .with(EndTurn)
             .unwrap(),
@@ -181,7 +217,6 @@ async fn rig_full(script: Vec<Step>, echo: Duration, spontaneous_chance: f64) ->
         world.clone() as Arc<dyn ContextSource>,
         world.clone() as Arc<dyn GroupPolicy>,
     ));
-    let intake = Arc::new(MemoryIntake::default());
     let commands = Arc::new(RecordedCommands::default());
     let pipeline = Arc::new(Pipeline::new(
         PipelineConfig {
@@ -349,6 +384,91 @@ async fn ack_and_echo(napcat: &mut Client, action: &Value, id: i64, segments: Va
         ))
         .await
         .unwrap();
+}
+
+/// Ask for a picture, let NapCat answer `echo_first` or not, and return the frame it was asked to
+/// send with the archived line.
+async fn picture_round(source: &str, echo_first: bool, fail: bool) -> (Value, String, String) {
+    let rig = rig(vec![]).await;
+    *rig.intake.fail_pictures.lock().unwrap() = fail;
+    // The rig's run reads its own simulated chat, so the quoted message is there too.
+    let quoted = rig.world.say(200, 200, "the formula please");
+    let mut napcat = connect(&rig, Some("sesame")).await.unwrap();
+    let quoted = quoted.message.get();
+    rig.fake.push(Step::Reply(
+        FakeReply::new()
+            .call(
+                "send_typst",
+                json!({ "source": source, "reply_to": quoted }),
+            )
+            .call("end_turn", json!({})),
+    ));
+    napcat
+        .send(group_message(
+            1,
+            200,
+            json!([{"type": "at", "data": {"qq": BOT.to_string()}}, {"type": "text", "data": {"text": " the formula"}}]),
+        ))
+        .await
+        .unwrap();
+    let action = next_action(&mut napcat).await;
+    let segments = json!([
+        {"type": "reply", "data": {"id": quoted.to_string()}},
+        {"type": "image", "data": {"file": "ABC.png", "url": "https://example.org/abc", "summary": ""}}
+    ]);
+    let echo = Message::text(
+        json!({"post_type": "message_sent", "message_type": "group", "time": 1_700_000_001, "self_id": BOT,
+               "user_id": BOT, "group_id": GROUP, "message_id": 9001, "message": segments})
+        .to_string(),
+    );
+    let ack = Message::text(
+        json!({"status": "ok", "retcode": 0, "data": {"message_id": 9001}, "echo": action["echo"]})
+            .to_string(),
+    );
+    let (first, second) = if echo_first { (echo, ack) } else { (ack, echo) };
+    napcat.send(first).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    napcat.send(second).await.unwrap();
+    settle(&rig).await;
+    let run = rig.world.logged_runs()[0];
+    let summary = rig.world.summary(run).unwrap();
+    assert_eq!(
+        (summary.end, summary.sends, summary.turns),
+        (RunEnd::Delivered, 1, 1),
+        "sent, whatever became of its line"
+    );
+    let line = rig.intake.lines.lock().unwrap().last().unwrap().clone();
+    rig.cancel.cancel();
+    (action, line.text, quoted.to_string())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drawn_picture_is_sent_inline_and_its_line_keeps_the_source_whichever_answer_is_first() {
+    use base64::Engine;
+    let source = "= Area\n#table(columns: 2, [a], [b])\n$ x_1 $";
+    for echo_first in [true, false] {
+        let (action, line, quoted) = picture_round(source, echo_first, false).await;
+        let sent = &action["params"]["message"];
+        assert_eq!(sent[0]["type"], "reply");
+        let file = sent[1]["data"]["file"].as_str().unwrap();
+        let png = base64::engine::general_purpose::STANDARD
+            .decode(file.strip_prefix("base64://").unwrap())
+            .unwrap();
+        assert_eq!(png, source.as_bytes(), "the bytes, not a path");
+        assert_eq!(
+            line,
+            format!(
+                "[reply:{quoted}][typst]\n    = Area\n    #table(columns: 2, [a], [b])\n    $ x_1 $"
+            ),
+            "echo first: {echo_first}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picture_whose_source_cannot_be_kept_was_still_sent() {
+    let (_, line, quoted) = picture_round("$ x $", false, true).await;
+    assert_eq!(line, format!("[reply:{quoted}][image]"));
 }
 
 #[tokio::test(flavor = "multi_thread")]

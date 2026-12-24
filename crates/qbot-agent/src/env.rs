@@ -170,6 +170,23 @@ pub trait ContextSource: Send + Sync {
     }
 }
 
+/// A picture we drew ourselves from Typst source.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Drawing {
+    pub png: Vec<u8>,
+    /// What it was drawn from, which the archive keeps in place of the picture.
+    pub source: String,
+}
+
+impl std::fmt::Debug for Drawing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Drawing")
+            .field("png", &format_args!("{} bytes", self.png.len()))
+            .field("source", &self.source)
+            .finish()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OutSegment {
     Text(String),
@@ -182,6 +199,9 @@ pub enum OutSegment {
     Rps,
     /// A member's contact card. Only members of the group the run belongs to.
     Contact(AccountId),
+    /// A drawn picture. Its echo carries the source (`[typst]`), not a description. At most one
+    /// in a message.
+    Drawing(Drawing),
 }
 
 /// A sent message as the platform echoed it back, which is the only way to observe

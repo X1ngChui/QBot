@@ -208,8 +208,16 @@ fn markdown(reports: &[ScenarioReport], model: &str, judge: &str) -> String {
     out
 }
 
+fn main() -> ExitCode {
+    // Started by the evaluation itself, to draw one picture.
+    if std::env::args().nth(1).as_deref() == Some(qbot_typst::COMMAND) {
+        return qbot_typst::child();
+    }
+    evaluate()
+}
+
 #[tokio::main]
-async fn main() -> ExitCode {
+async fn evaluate() -> ExitCode {
     match real_main().await {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::from(1),

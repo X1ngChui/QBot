@@ -3,7 +3,7 @@
 use async_trait::async_trait;
 use qbot_agent::{Archive, ArchiveCursor, ArchivedLine, EnvError, HistoryQuery, TextQuery};
 use qbot_context::{ChatLine, Speaker};
-use qbot_core::marker::RECALLED;
+use qbot_core::marker::{self, RECALLED};
 use qbot_core::{AccountId, GroupId, MediaKind, MemberNo, MessageId, UnixMillis};
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Row};
@@ -333,6 +333,49 @@ impl PgArchive {
             .await?;
         tx.commit().await?;
         Ok(true)
+    }
+
+    /// Say in the bot's own line `ordinal` what its picture shows: its `[image]` becomes
+    /// `replacement`, and its picture references go, since nothing needs to look at a picture
+    /// whose content is written there. Returns the new text; `None` when the line has no picture
+    /// (it was recalled meanwhile).
+    pub async fn replace_own_picture(
+        &self,
+        group: GroupId,
+        ordinal: u64,
+        replacement: &str,
+    ) -> Result<Option<String>, StoreError> {
+        let ordinal = i64::try_from(ordinal).map_err(|e| StoreError::corrupt(e.to_string()))?;
+        let mut tx = self.pool.begin().await?;
+        let row = sqlx::query(
+            "SELECT seq, text FROM chat_line WHERE group_id = $1 AND ordinal = $2 \
+             AND account_id IS NULL FOR UPDATE",
+        )
+        .bind(group.get())
+        .bind(ordinal)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let seq: i64 = row.get("seq");
+        let current: String = row.get("text");
+        let image = MediaKind::Image.marker();
+        let Some(text) = marker::fill(&current, image, 0, replacement) else {
+            return Ok(None);
+        };
+        sqlx::query("UPDATE chat_line SET text = $2 WHERE seq = $1")
+            .bind(seq)
+            .bind(&text)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM media_ref WHERE line_seq = $1 AND kind = $2")
+            .bind(seq)
+            .bind(image)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(Some(text))
     }
 
     /// The last `limit` lines of a group, oldest first, and the cursor after the newest.

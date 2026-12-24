@@ -337,6 +337,7 @@ async fn launch(_db: &Database, root: &Path) -> Bot {
         shutdown: stop.clone(),
         ready: Some(ready_tx),
         logs: None,
+        program: env!("CARGO_BIN_EXE_qbot").into(),
     };
     let finished = tokio::spawn(run(loaded, options));
     let addr = match tokio::time::timeout(Duration::from_secs(30), ready_rx)
@@ -385,7 +386,7 @@ fn group_message(id: i64, user: i64, segments: Value) -> Message {
 }
 
 async fn next_action(client: &mut Client) -> Value {
-    let frame = tokio::time::timeout(Duration::from_secs(10), client.next())
+    let frame = tokio::time::timeout(Duration::from_secs(30), client.next())
         .await
         .expect("an action in time")
         .unwrap()
@@ -600,6 +601,7 @@ async fn a_second_instance_on_the_same_database_refuses_to_start() {
         shutdown: CancellationToken::new(),
         ready: None,
         logs: None,
+        program: env!("CARGO_BIN_EXE_qbot").into(),
     };
     let refused = tokio::time::timeout(Duration::from_secs(30), run(loaded, options))
         .await
@@ -1013,6 +1015,7 @@ async fn a_missing_backup_tool_stops_startup_with_a_clear_error() {
         shutdown: CancellationToken::new(),
         ready: None,
         logs: None,
+        program: env!("CARGO_BIN_EXE_qbot").into(),
     };
     let error = tokio::time::timeout(Duration::from_secs(30), run(loaded, options))
         .await
@@ -1273,6 +1276,109 @@ async fn the_scheduled_batch_turns_archived_chat_into_stored_episodes() {
         2,
         "one embedding per episode"
     );
+
+    bot.stop.cancel();
+    tokio::time::timeout(Duration::from_secs(30), bot.finished)
+        .await
+        .expect("shutdown in time")
+        .unwrap()
+        .unwrap();
+    pool.close().await;
+    db.drop().await;
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drawn_picture_is_remembered_as_its_source_and_never_looked_at() {
+    use base64::Engine;
+    let Some(db) = database().await else { return };
+    let root = scratch();
+    let source = "= \u{9762}\u{79EF}\n#table(columns: 2, [a], [b])\n$ S = a b $";
+    let endless = "#for a in range(100000) { for b in range(100000) { for c in range(100000) { let x = a } } }";
+    let sim = Arc::new(SimServer::new([
+        // A source that never finishes is stopped, and the run and the bot go on.
+        SimStep::Reply(
+            FakeReply::new()
+                .call("send_typst", json!({ "source": endless }))
+                .call("end_turn", json!({})),
+        ),
+        SimStep::Reply(
+            FakeReply::new()
+                .call("send_typst", json!({ "source": source, "reply_to": 1 }))
+                .call("end_turn", json!({})),
+        ),
+        // The next run asks to see the picture anyway.
+        SimStep::Reply(FakeReply::new().call(
+            "open_images",
+            json!({"pictures": [{"message": 9001, "position": 1}]}),
+        )),
+        SimStep::Reply(
+            FakeReply::new()
+                .call("send_messages", json!({ "messages": ["a times b"] }))
+                .call("end_turn", json!({})),
+        ),
+    ]));
+    let llm = mock_llm(sim.clone()).await;
+    let bot = start(&db, llm, &root, None).await;
+    let pool = db.pool().await;
+    let mut napcat = connect(bot.addr, "sesame").await.unwrap();
+    let ask = |id: i64| {
+        group_message(
+            id,
+            2,
+            json!([{"type": "at", "data": {"qq": "100"}}, {"type": "text", "data": {"text": " the area?"}}]),
+        )
+    };
+    napcat.send(ask(1)).await.unwrap();
+    let mut action = serve_until_send(&mut napcat, None).await;
+    let file = action["params"]["message"][1]["data"]["file"]
+        .as_str()
+        .unwrap();
+    let png = base64::engine::general_purpose::STANDARD
+        .decode(file.strip_prefix("base64://").unwrap())
+        .unwrap();
+    assert!(png.starts_with(b"\x89PNG"));
+    // The platform reports it as it does any picture: a file to fetch.
+    action["params"]["message"][1]["data"] =
+        json!({"file": "DRAWN.png", "url": format!("http://{llm}/pic")});
+    accept(&mut napcat, &action, 9001).await;
+    let expected = "[reply:1][typst]\n    = \u{9762}\u{79EF}\n    #table(columns: 2, [a], [b])\n    $ S = a b $";
+    eventually("the line to hold the source", || async {
+        sqlx::query_scalar::<_, String>("SELECT text FROM chat_line WHERE message_id = 9001")
+            .fetch_optional(&pool)
+            .await
+            .unwrap()
+            .as_deref()
+            == Some(expected)
+    })
+    .await;
+    let references: i64 = sqlx::query_scalar("SELECT count(*) FROM media_ref")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(references, 0, "nothing left to open");
+
+    napcat.send(ask(2)).await.unwrap();
+    let action = serve_until_send(&mut napcat, None).await;
+    accept(&mut napcat, &action, 9002).await;
+    let requests = sim.requests();
+    assert_eq!(requests.len(), 4, "no call to describe the picture");
+    assert!(
+        requests[1].to_string().contains("more than 10 seconds"),
+        "the model is told why nothing was sent"
+    );
+    // As JSON writes them inside a text: line breaks as they are, brackets untouched.
+    assert!(
+        requests[2]
+            .to_string()
+            .contains(&expected.replace('\n', "\\n")),
+        "{}",
+        requests[2]
+    );
+    for request in &requests {
+        assert!(!request.to_string().contains("input_image"));
+    }
+    assert!(sim.uploads().is_empty());
 
     bot.stop.cancel();
     tokio::time::timeout(Duration::from_secs(30), bot.finished)

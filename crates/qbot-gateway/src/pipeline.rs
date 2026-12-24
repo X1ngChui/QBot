@@ -14,7 +14,7 @@ use tokio_util::task::TaskTracker;
 
 use qbot_store::MediaRefRow;
 
-use crate::echo::EchoBoard;
+use crate::echo::{Echo, EchoBoard};
 use crate::intake::{Incoming, Intake, Stored};
 use crate::render::RenderContext;
 use crate::trigger::{self, Nicknames};
@@ -203,8 +203,12 @@ impl Pipeline {
             }
         };
         if m.from_bot {
-            self.echoes
-                .publish(m.group, m.message, line, self.cfg.echo_keep);
+            self.echoes.publish(
+                m.group,
+                m.message,
+                Echo { line, ordinal },
+                self.cfg.echo_keep,
+            );
             return;
         }
 

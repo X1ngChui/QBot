@@ -8,4 +8,4 @@ Members here that "People in this group" does not name, as QQ shows them now:
 {{people}}
 {% endif %}
 
-Act through your tools: call `end_turn` alone unless you have something natural to add, which you send with `send_messages`, with `end_turn` in the same turn; text you write outside a tool call reaches no one.
+Act through your tools: call `end_turn` alone unless you have something natural to add, which you send with `send_messages` (or `send_typst`, for a picture), with `end_turn` in the same turn; text you write outside a tool call reaches no one.

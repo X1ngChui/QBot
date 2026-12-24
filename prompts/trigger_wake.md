@@ -14,4 +14,4 @@ Members here that "People in this group" does not name, as QQ shows them now:
 {{people}}
 {% endif %}
 
-Act through your tools: do what the task needs with `send_messages` and call `end_turn` in the same turn as your last send, or call `end_turn` alone to say nothing; text you write outside a tool call reaches no one.
+Act through your tools: do what the task needs with `send_messages` (or `send_typst`, for a picture) and call `end_turn` in the same turn as your last send, or call `end_turn` alone to say nothing; text you write outside a tool call reaches no one.

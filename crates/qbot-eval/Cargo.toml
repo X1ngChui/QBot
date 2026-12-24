@@ -19,6 +19,7 @@ qbot-memory.workspace = true
 qbot-prompt.workspace = true
 qbot-sched.workspace = true
 qbot-tools.workspace = true
+qbot-typst.workspace = true
 async-trait.workspace = true
 jiff.workspace = true
 serde = { workspace = true, features = ["derive"] }

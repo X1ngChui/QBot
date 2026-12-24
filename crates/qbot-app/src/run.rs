@@ -44,7 +44,9 @@ use qbot_store::{
     DEFAULT_KEY, LeaseError, PgAdmin, PgArchive, PgGroupPolicy, PgIdentityStore, PgMediaCache,
     PgMemoryStore, PgRunLog, PgTimerStore, PgUsageSink, RuntimeLease, Store, StoreError,
 };
+use qbot_typst::{Renderer, RendererSettings};
 use std::net::SocketAddr;
+use std::path::PathBuf;
 
 use tokio::net::TcpListener;
 use tokio::sync::{Notify, oneshot};
@@ -142,6 +144,8 @@ pub struct Options {
     pub ready: Option<oneshot::Sender<SocketAddr>>,
     /// Recent warnings and errors for `/logs`; `None` shows none.
     pub logs: Option<Arc<dyn qbot_commands::RecentLogs>>,
+    /// The `qbot` binary, started again to draw pictures (`qbot_typst`).
+    pub program: PathBuf,
 }
 
 impl std::fmt::Debug for Options {
@@ -204,6 +208,7 @@ pub async fn run(loaded: Loaded, options: Options) -> Result<(), RunError> {
         shutdown,
         ready,
         logs,
+        program,
     } = options;
     let Preflight {
         paths,
@@ -281,6 +286,7 @@ pub async fn run(loaded: Loaded, options: Options) -> Result<(), RunError> {
     let delivery = Arc::new(OneBotDelivery::new(
         bridge.clone(),
         echoes.clone(),
+        Arc::new(archive.clone()),
         timeouts,
     ));
     let directory = Arc::new(OneBotDirectory::new(bridge.clone(), timeouts.action));
@@ -339,6 +345,7 @@ pub async fn run(loaded: Loaded, options: Options) -> Result<(), RunError> {
     let archive_port: Arc<dyn Archive> = Arc::new(archive.clone());
     let tools = qbot_tools::standard_tools(
         delivery.clone(),
+        Arc::new(Renderer::new(program, RendererSettings::default())),
         archive_port.clone(),
         tasks.clone(),
         config.tool_settings(),

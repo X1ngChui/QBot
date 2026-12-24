@@ -6,6 +6,7 @@ mod query;
 mod search;
 mod send;
 mod tasks;
+mod typst;
 mod web;
 
 use std::sync::Arc;
@@ -24,6 +25,7 @@ pub use tasks::{
     CancelScheduledTask, ListArgs, ListScheduledTasks, ScheduleArgs, ScheduleRepeatingArgs,
     ScheduleRepeatingTask, ScheduleTask, TaskRef, UpdateArgs, UpdateScheduledTask,
 };
+pub use typst::{Diagnostic, SendTypst, SendTypstArgs, TypesetError, Typesetter};
 pub use web::{READ_URL_MAX_CHARS, ReadUrl, ReadUrlArgs, WebSearchArgs, WebSearchTool};
 
 /// Deployment settings of the standard tools.
@@ -37,12 +39,21 @@ pub struct ToolSettings {
 /// The tool set of a normal run. Fixed for the whole run.
 pub fn standard_tools(
     delivery: Arc<dyn Delivery>,
+    typesetter: Arc<dyn Typesetter>,
     archive: Arc<dyn Archive>,
     tasks: TaskService,
     settings: ToolSettings,
 ) -> Result<ToolSet, ToolSetError> {
     ToolSet::new()
-        .with(SendMessages::new(delivery, settings.max_sends_per_run))?
+        .with(SendMessages::new(
+            delivery.clone(),
+            settings.max_sends_per_run,
+        ))?
+        .with(SendTypst::new(
+            delivery,
+            settings.max_sends_per_run,
+            typesetter,
+        ))?
         .with(EndTurn)?
         .with(SearchHistory::new(archive, settings.search))?
         .with(ScheduleTask(tasks.clone()))?

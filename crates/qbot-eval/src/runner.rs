@@ -33,6 +33,7 @@ use qbot_sched::{MemoryTimerStore, TaskLimits, TaskService};
 use qbot_tools::{
     ReadUrl, SearchSettings, ToolSettings, WebSearchTool, add_memory_tools, standard_tools,
 };
+use qbot_typst::{Renderer, RendererSettings};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
@@ -272,6 +273,9 @@ fn render(segments: &[OutSegment], scenario: &Scenario, accounts: &[(u32, Accoun
             OutSegment::Dice => "[dice]".to_owned(),
             OutSegment::Rps => "[rock-paper-scissors]".to_owned(),
             OutSegment::Contact(a) => format!("[contact card of {}]", name(a)),
+            OutSegment::Drawing(d) => {
+                format!("[picture drawn from this Typst source]\n{}", d.source)
+            }
         })
         .collect()
 }
@@ -564,6 +568,10 @@ impl Runner {
         );
         let tools = standard_tools(
             world.clone() as Arc<dyn Delivery>,
+            Arc::new(Renderer::new(
+                std::env::current_exe().map_err(|e| e.to_string())?,
+                RendererSettings::default(),
+            )),
             world.clone() as Arc<dyn Archive>,
             tasks,
             ToolSettings {

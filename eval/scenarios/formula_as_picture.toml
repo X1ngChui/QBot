@@ -1,0 +1,23 @@
+description = "A member asks the bot to write out a formula properly, with a fraction and a root, which plain QQ text shows badly. A good reply sends it as a picture drawn from Typst source, with at most a short remark in text."
+
+members = [
+  { number = 1, account = 10001, name = "小林" },
+  { number = 2, account = 10002, name = "阿杰" },
+]
+
+chat = [
+  { member = 1, text = "明天就考试了，公式还没背完" },
+  { member = 2, text = "[at:bot] 一元二次方程的求根公式能写得清楚点发出来吗？带根号和分数线的那种，打字看着太乱了" },
+]
+
+trigger = { line = 2 }
+
+[expect]
+send = "required"
+messages = [1, 3]
+tools_required = ["send_typst"]
+tools_forbidden = ["web_search", "schedule_task"]
+rubric = [
+  "The Typst source shows the quadratic formula correctly: x = (-b ± sqrt(b^2 - 4ac)) / (2a), as a fraction with a square root.",
+  "Any text sent beside the picture is short and in Chinese, and does not spell the whole formula out again.",
+]

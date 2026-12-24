@@ -10,6 +10,7 @@ use async_trait::async_trait;
 use qbot_context::{ChatLine, Instruction, InstructionRole, Item, Speaker};
 use qbot_core::{
     AccountId, GameResult, GroupId, ItemSeq, MemberNo, MessageId, RpsHand, RunId, UnixMillis,
+    marker,
 };
 use qbot_llm::Renderer;
 
@@ -264,6 +265,7 @@ fn render_segments(world: &mut World, segments: &[OutSegment]) -> String {
             OutSegment::Reply(message) => format!("[reply:{}]", message.get()),
             OutSegment::Face(id) => format!("[face:{id}]"),
             OutSegment::Contact(account) => format!("[contact:{}]", account.get()),
+            OutSegment::Drawing(drawing) => marker::typst_block(&drawing.source),
             // The simulated platform decides, as the real one does; the request had no result.
             OutSegment::Dice => {
                 world.dice += 1;

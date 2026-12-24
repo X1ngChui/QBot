@@ -21,7 +21,7 @@ own. A muted group gets nothing, commands included except a bot owner's and its 
 admins' `/mute` and `/block`; a blocked member cannot start a reply or get a command answered,
 but stays in context.
 R4. Reply through tools: the model decides whether to speak, whom to mention and what to quote.
-R5. Tools: send, stay silent, archive search, episode recall and reading, what is kept about a
+R5. Tools: send text, send a picture drawn from Typst source, end the run, archive search, episode recall and reading, what is kept about a
 member or the group, web search and page reading, opening pictures, and the group's scheduled
 tasks.
 R6. Group-scoped memory: episodes with embeddings; the display names members' lines were sent
@@ -79,6 +79,7 @@ qbot-commands  chat commands
 qbot-gateway   OneBot server, rendering, the message pipeline, delivery and echoes
 qbot-ops       nightly run, backups, report, NapCat cache
 qbot-tools     the model's tools
+qbot-typst     Typst source to a picture, in a limited child process
 qbot-media     picture description and voice transcription service
 qbot-asr       in-process speech recognition (sherpa-onnx, SenseVoice)
 qbot-prompt    instructions, personas, the history window, chat rendering
@@ -98,7 +99,8 @@ qbot-eval      reply-quality evaluation against the real model (run by hand)
 `qbot-core` and `qbot-context` do no IO. A port (a trait such as `Archive`, `Delivery`,
 `EpisodeStore`, `TimerStore`) is defined by the crate that needs it, so the agent runtime, the
 scheduler and memory depend on no database or platform. Its Postgres adapter lives in
-`qbot-store` when the port belongs to one of those core crates; a port of an outer crate
+`qbot-store` when the port belongs to one of those core crates (the tools' `Typesetter` is
+`qbot-typst`'s); a port of an outer crate
 (`qbot-prompt`, `qbot-gateway`, `qbot-media`, `qbot-commands`, `qbot-ops`) is implemented over
 `qbot-store`'s types next to the port, in that crate. Platform adapters are in `qbot-gateway`.
 
@@ -133,7 +135,7 @@ scheduler and memory depend on no database or platform. Its Postgres adapter liv
   | `at` | `[at:N]`, `[at:bot]`, `[at:all]` | understood | `[at:N]`; `@all` refused |
   | `reply` (NapCat drops one it cannot resolve) | `[reply:ID]` | understood | `[reply:ID]`, first |
   | `face` | `[face:N]`, `[face:N:NAME]` (QQ's `faceText`) | understood | `[face:N]` |
-  | `image` | `[image]`, then `[image:DESCRIPTION]` | understood (described; `open_images`) | unsupported |
+  | `image` | `[image]`, then `[image:DESCRIPTION]` | understood (described; `open_images`) | only a picture drawn by `send_typst`, archived as `[typst]` and its source |
   | `image` with `emoji_id`, `mface` (marketplace sticker) | `[sticker:NAME]`, then described | understood | unsupported |
   | `record` | `[voice]`, then `[voice:TRANSCRIPT]` | understood (transcribed) | unsupported |
   | `video` | `[video]` | marker only | unsupported |
@@ -197,6 +199,18 @@ scheduler and memory depend on no database or platform. Its Postgres adapter liv
   unconfirmed (no answer in time, the connection ended while waiting, or no echo), when the
   message may be in the group and the model is told not to send it again. Only a message that
   may be in the group counts against `replies.max_messages` and makes the run one that spoke.
+- **A drawn picture** (`OutSegment::Drawing`, from `send_typst`) goes out as an `image` segment with
+  its bytes inline (`base64://`), because NapCat runs in another container and cannot read our files.
+  NapCat uploads it before it answers and allows the upload 10 s and one more per 256 KiB, so the
+  wait for its answer is the usual 10 s, 5 s more, and the same allowance for size: with the plain
+  10 s, a slow upload would be reported as unconfirmed while it was still going on. The echo is an
+  ordinary image and is archived as `[image]` like any other. Once delivery has both the answer and
+  the echo, in whichever order they came, it replaces the marker in that line with `[typst]` and
+  the source (`PgArchive::replace_own_picture`, by archive ordinal, which the echo board carries)
+  and returns the line so. The same transaction deletes the line's `media_ref`, so `open_images`
+  has nothing to open. If that fails, the message was sent all the same: it is logged and the line
+  keeps `[image]`. A send that stays unconfirmed keeps `[image]` too, and a run that reads the
+  chat in the moment between the echo and the replacement sees `[image]`.
 - **Platform games.** A dice or rock-paper-scissors send is a request with no result
   (`{"type":"dice","data":{}}`); the platform decides the outcome and reports it in the echo.
   Rendering normalizes it on the incoming side only (`qbot_core::GameResult`): a face 1 to 6 as
@@ -279,7 +293,7 @@ enum Outcome { Ok, Error(ErrorKind), Refused(RefusalReason), Interrupted }
   model error. A run that ends on a model or environment error (the archive, the run log, an
   opened context) logs the cause as a warning; its record keeps the end and the error class.
   Every run logs one INFO line when it ends (trigger, end, duration, turns, sends, tokens).
-- **Speaking.** Only `send_messages` reaches the group: `{messages: [text, ..]}`, each
+- **Speaking.** Two tools reach the group. `send_messages` sends text: `{messages: [text, ..]}`, each
   item one QQ message in the chat's own marker syntax (`[reply:ID]` first, `[at:N]`,
   `[face:N]`; `[dice]`, `[rps]`, `[contact:N]` alone, never a game result), parsed strictly with
   an explanation for every mistake. The model decides how many messages a reply is and where it
@@ -297,6 +311,11 @@ enum Outcome { Ok, Error(ErrorKind), Refused(RefusalReason), Interrupted }
   quote (`[reply:ID]`) likewise names a message of the visible chat or of such a result. So a
   reminder reaches someone who has been quiet and an answer can quote the old message it found,
   while the model cannot address a number or a message nothing showed it.
+- **Pictures.** `send_typst` (`{source, reply_to?}`) draws Typst source and sends it as one message,
+  quoting under the same rule as `[reply:ID]`. The quote, the message limit and the source are all
+  checked before anything is sent; a source that gives no picture is an error that says why, with
+  the compiler's messages by line, so the model can correct it. The limit is one count for both
+  tools, and what became of a send is counted and reported by the same code (`send::Sender`).
 - **Tool choice per turn.** Every turn of a run must call a tool (a turn without one ends the
   run), but a turn asks for `ToolChoice::Auto`, not a forced choice: the reply keeps its
   reasoning, and DeepSeek's Responses API refuses any forced `tool_choice` (`required` or a
@@ -514,6 +533,25 @@ the `media_ref` row the platform reference came in.
   read is held for ten minutes by its platform reference, a picture the model declined by its
   content key (a moka TTL cache); a failed call is not held. Cached descriptions are dropped after
   15 days: they serve reposts, which come within days, and must not grow with the archive.
+- **Pictures the bot drew** (`qbot-typst`). We wrote the source, so we know what the picture shows: it
+  never goes to the vision model, and the archived line holds the source wherever it is read later
+  (history, `search_history`, `read_episode`, the batch). It stands under `[typst]` on indented lines
+  (`marker::typst_block`), not inside a marker's value, which would flatten its line breaks and
+  change its brackets and so teach the model broken Typst. Members can influence the source, so it
+  must not pass for anything of ours: every line break Unicode knows starts an indented line, and
+  a marker-shaped `[` gets a backslash after it, which means the same to Typst (`[\at:1]`).
+  Our code sets the page (white, 360 pt wide for wrapping, 12 pt type) as style defaults, not as
+  text before the source, so the compiler's line numbers are the source's own; the picture is cut
+  to what is drawn, with a margin, at 3 pixels to a point.
+- **Drawing is isolated.** The source is untrusted. The Typst `World` serves the source and the bundled
+  fonts and nothing else: no file, no package, no network, no date. A compilation cannot be
+  stopped from inside the process and may use any time and memory, so it runs in a child process
+  (`qbot render-typst`, a command left out of the usage text) with an empty environment, a memory
+  limit it sets on itself before it reads the source, and a timeout after which it is killed; a
+  cancelled run kills it too. The size is checked before anything is rasterized.
+- **Fonts** are compiled into the binary, so the image, CI and a developer's machine draw alike:
+  Typst's own, and Noto Sans SC (variable, all weights, SIL Open Font License, 15 MB,
+  `crates/qbot-typst/fonts/`) for Chinese in text and formulas.
 - **Stickers** (marketplace) are fetched as their still PNG and described like pictures.
 - **Forwarded records.** Pictures inside one are fetched and filled only when their content was
   described before: no model call for content not posted in the group. They are worked on after
@@ -763,6 +801,10 @@ error is left to that error. The local limits and why they exist:
 | Forwarded lines shown; depth; records inside records; forwarded pictures fetched | 40 in all; 3; 8; 8 per message | an unbounded external input enters every later prompt; each forwarded picture is downloaded just to learn whether it was described, on the shared download permits |
 | Card field, file or face name; card link | 120 characters; 400 or left out | external text that enters every later prompt; a cut link leads nowhere |
 | `read_url` page | 8,000 characters | a web page is the one tool input with no size of its own |
+| Drawing: time; memory; at once | 10 s; 512 MiB; 2 | the source is untrusted and may loop or grow without end; ordinary pictures take well under a second and 100 MiB; each may fill a processor of the machine the bot runs on |
+| Drawing: processor time | 30 s | stops the child when the bot died and nobody is left to kill it |
+| Drawn picture | 480 x 1,200 pt, one page | wider is unreadable on a phone and taller is not a chat message; it also bounds the pixels before they are allocated |
+| Compiler errors shown | 10, of 300 characters each | a source can be wrong everywhere, or fail with a text it built itself |
 | Search results, passages | 5, 3 | enough to answer from, little enough to read |
 | Group memories in the prompt | configured (40) | the block enters every reply's instructions |
 | Memories per person in a run | configured (8), plus every entry by hand | the opening note carries them for everyone in the conversation; the rest reach `about_member` and `/memory` |

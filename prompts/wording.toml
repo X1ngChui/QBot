@@ -4,7 +4,7 @@
 # fixed by `qbot-wording`, and a test keeps this file and the code in step. English only.
 
 [tools.send_messages]
-description = "Send your reply to the group: the only way to speak. Each item of messages is one QQ message, sent in order, all in this one call. Chat as people do in a group: one message is fine, and so are a few short ones when that reads more naturally; a longer reply, with several points or more than a few sentences, goes out as a few messages, one thought each, not as one block. Do not give every sentence or clause its own message. Every message belongs to the reply you are making: no remarks tacked on for other people, no afterthoughts added just to keep talking. A run sends at most {max} messages in all. The result comes once every message has been sent and shows each as the platform delivered it, including the outcome of [dice] or [rps]. Sending does not end your turn: call end_turn in the same turn as your last send, and leave it out only when you need this result first, as with [dice] or [rps]."
+description = "Send your reply to the group as text, the normal way to speak (what needs layout goes as a picture, with send_typst). Each item of messages is one QQ message, sent in order, all in this one call. Chat as people do in a group: one message is fine, and so are a few short ones when that reads more naturally; a longer reply, with several points or more than a few sentences, goes out as a few messages, one thought each, not as one block. Do not give every sentence or clause its own message. Every message belongs to the reply you are making: no remarks tacked on for other people, no afterthoughts added just to keep talking. A run sends at most {max} messages in all. The result comes once every message has been sent and shows each as the platform delivered it, including the outcome of [dice] or [rps]. Sending does not end your turn: call end_turn in the same turn as your last send, and leave it out only when you need this result first, as with [dice] or [rps]."
 param_messages = "The reply's messages in order; each is its own QQ message in plain text (QQ shows no Markdown). Quote ([reply:ID]) only where it helps, normally once, on the first message. These markers, and only these, become part of a message: start it with [reply:ID] to quote message ID; [at:N] mentions member N; [face:N] is a QQ face. [dice] and [rps] (asking the platform to roll or play, never with an outcome) and [contact:N] (member N's contact card) must each be a message of their own: put any words you want with them in a separate message of the same call. Every other marker you read in the chat ([image:...], [link:...], [file:...] and the rest) describes what others sent and cannot be sent: written here it would reach the group as literal text."
 sent = "sent [msg:{id}] {text}"
 limit = "at most {max} messages can be sent per run, so only {left} more now; nothing was sent"
@@ -26,6 +26,22 @@ needs_face = "[{name}:...] needs a face id, as in [{name}:14]"
 needs_message = "[{name}:...] needs a message id, as in [{name}:123]"
 too_large = "the number in [{name}:...] is too large"
 at_all = "mentioning everyone ([at:all]) is not allowed"
+
+[tools.send_typst]
+description = "Draw a picture from Typst source and send it to the group as one message. Only for content that plain text shows badly: a formula that is more than a short expression, a table, a simple diagram, notes that need layout. Ordinary chat stays text, with send_messages. One call sends one picture, and it counts as one of the at most {max} messages of a run. If the source does not compile, nothing is sent and the error gives the lines to fix; correct the source and call again. Words that belong with the picture are a separate send_messages call in the same turn, and calls send in the order you make them. Like any send it does not end your turn: call end_turn in the same turn as your last send."
+param_source = "The Typst source (Typst, not LaTeX): the content only. The page is set up for you: white, as large as the content, text wrapping at 360pt, 12pt type, with fonts for Chinese and formulas. So set no page, size or font, unless one part needs another size. In formulas, words and Chinese go in quotes, as in $ v = \"distance\" / t $. The picture is read on a phone: keep it to what is needed, at most four or five table columns. No files, images, packages (#import \"@preview/...\") or dates are available."
+param_reply_to = "The id of the message to quote with the picture (the ID of its [msg:ID]); leave it out to quote nothing."
+sent = "sent [msg:{id}], the picture drawn from this source"
+invalid = "the source does not compile, so nothing was sent:\n{diagnostics}"
+line = "line {line}: {message}"
+hint = " (hint: {hint})"
+pages = "the source makes {pages} pages and only one can be sent: remove page breaks, or send the parts separately; nothing was sent"
+background = "the page is always white: remove the page's fill; nothing was sent"
+blank = "the source draws nothing; nothing was sent"
+too_large = "the picture would be {width} x {height} pt and at most {max_width} x {max_height} pt can be sent: let the text wrap, use fewer columns, or shorten or split it; nothing was sent"
+too_slow = "drawing the source took more than {seconds} seconds and was stopped; make it simpler; nothing was sent"
+died = "drawing the source needed too much memory or crashed; make it simpler; nothing was sent"
+unavailable = "pictures cannot be drawn right now; nothing was sent"
 
 [tools.end_turn]
 description = "End your turn: you are done. Call it in the same turn as your last send, after it, so that no extra turn is needed. Called when you have sent nothing, it means staying silent. If another call of the same turn fails or is refused, the turn goes on so that you see the error."

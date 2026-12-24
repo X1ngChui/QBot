@@ -54,6 +54,8 @@ fn check(loaded: &Loaded) -> Result<(), String> {
 fn main() -> ExitCode {
     let command = std::env::args().nth(1);
     match command.as_deref() {
+        // Started by the bot itself, to draw one picture.
+        Some(qbot_typst::COMMAND) => qbot_typst::child(),
         Some("run") => {
             let loaded = match load() {
                 Ok(loaded) => loaded,
@@ -83,12 +85,20 @@ fn main() -> ExitCode {
                     return ExitCode::FAILURE;
                 }
             };
+            let program = match std::env::current_exe() {
+                Ok(program) => program,
+                Err(error) => {
+                    eprintln!("cannot tell where this program is: {error}");
+                    return ExitCode::FAILURE;
+                }
+            };
             let shutdown = CancellationToken::new();
             let options = Options {
                 env: Arc::new(ProcessEnv),
                 shutdown: shutdown.clone(),
                 ready: None,
                 logs: Some(logs),
+                program,
             };
             let outcome = runtime.block_on(async {
                 tokio::spawn(async move {

@@ -95,6 +95,7 @@ Postgres, a mock Responses server and a simulated NapCat.
 | `qbot-agent` | run loop, tool contract, supervisor |
 | `qbot-sched` | timers: group tasks, background jobs, repeat rules |
 | `qbot-tools` | the model's tools |
+| `qbot-typst` | drawing Typst source as a picture, in a limited child process |
 | `qbot-memory` | identity, names, episodes, the daily batch, memories, recall |
 | `qbot-store` | Postgres adapters, the schema, the lease |
 | `qbot-config` | layered, typed configuration and secrets |
@@ -111,4 +112,5 @@ Postgres, a mock Responses server and a simulated NapCat.
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). The bundled font Noto Sans SC is under the
+[SIL Open Font License](crates/qbot-typst/fonts/OFL.txt).

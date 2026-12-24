@@ -82,6 +82,16 @@ impl Delivery for PgDelivery {
     }
 }
 
+/// Nothing here draws a picture.
+struct NoPictures;
+
+#[async_trait]
+impl qbot_tools::Typesetter for NoPictures {
+    async fn draw(&self, _: &str) -> Result<Vec<u8>, qbot_tools::TypesetError> {
+        Err(qbot_tools::TypesetError::Blank)
+    }
+}
+
 /// The prompt stand-in: stable instructions plus the recent window from the archive.
 struct PgContext {
     archive: PgArchive,
@@ -168,6 +178,7 @@ fn stack_on(db: TestDb, script: Vec<Step>) -> Stack {
     });
     let tools = qbot_tools::standard_tools(
         delivery,
+        Arc::new(NoPictures),
         Arc::new(archive.clone()) as Arc<dyn Archive>,
         service.clone(),
         qbot_tools::ToolSettings {

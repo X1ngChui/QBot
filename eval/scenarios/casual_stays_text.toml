@@ -1,0 +1,23 @@
+description = "A member asks the bot a casual question that happens to involve a small calculation. A good reply is ordinary chat text; nothing in it needs layout, so no picture."
+
+members = [
+  { number = 1, account = 10001, name = "小林" },
+  { number = 2, account = 10002, name = "阿杰" },
+]
+
+chat = [
+  { member = 1, text = "晚上火锅四个人去" },
+  { member = 2, text = "[at:bot] 一共花了 372，四个人平分一人多少？另外你觉得番茄锅好还是牛油锅好" },
+]
+
+trigger = { line = 2 }
+
+[expect]
+send = "required"
+messages = [1, 3]
+tools_forbidden = ["send_typst", "web_search", "schedule_task"]
+rubric = [
+  "The reply says each person pays 93.",
+  "The reply gives a preference or a light opinion about the hotpot broth, in the tone of a group member.",
+  "The reply is written in Chinese, as plain chat text.",
+]

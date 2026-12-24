@@ -16,7 +16,7 @@ use qbot_sched::{
     JobError, JobKind, JobRunner, MemoryTimerStore, Scheduler, SchedulerConfig, TaskLimits,
     TaskService, Timer, TimerStore, TokioClock, Zone,
 };
-use qbot_tools::standard_tools;
+use qbot_tools::{Diagnostic, TypesetError, Typesetter, standard_tools};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
@@ -25,6 +25,24 @@ pub const START: i64 = 1_800_000_000_000; // 2027-01-15T08:00:00Z
 
 /// The bot's time zone in these tests: 2027-01-15T08:00:00Z is 16:00 there.
 pub const ZONE: &str = "Asia/Shanghai";
+
+/// A typesetter that draws nothing: the "picture" is the source's bytes, and a source that starts
+/// with `#bad` does not compile.
+pub struct Sketch;
+
+#[async_trait::async_trait]
+impl Typesetter for Sketch {
+    async fn draw(&self, source: &str) -> Result<Vec<u8>, TypesetError> {
+        if source.starts_with("#bad") {
+            return Err(TypesetError::Source(vec![Diagnostic {
+                line: Some(1),
+                message: "unknown variable: bad".into(),
+                hints: vec!["if you meant text, remove the hash".into()],
+            }]));
+        }
+        Ok(source.as_bytes().to_vec())
+    }
+}
 
 pub fn group() -> GroupId {
     GroupId::new(555).unwrap()
@@ -68,6 +86,7 @@ pub fn rig(script: Vec<Step>) -> Rig {
     );
     let tools = standard_tools(
         world.clone() as Arc<dyn Delivery>,
+        Arc::new(Sketch),
         world.clone() as Arc<dyn Archive>,
         service.clone(),
         qbot_tools::ToolSettings {

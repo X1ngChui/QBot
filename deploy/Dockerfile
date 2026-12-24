@@ -5,6 +5,7 @@
 #   /usr/local/bin/qbot              the binary, with the default configuration compiled in
 #   pg_dump, pg_restore (17)         used by the nightly backup
 #   /usr/share/qbot/defaults.toml    the same defaults, as a reference for operators
+#   /usr/share/qbot/NotoSansSC-OFL.txt  the license of the bundled Chinese font
 # What is supplied at runtime (never baked in):
 #   /etc/qbot        configuration  (mount read-only: config.toml, conf.d/, personas/, locales/)
 #   /var/lib/qbot    persistent state (a volume: models, backups)
@@ -39,6 +40,8 @@ RUN apt-get update \
 
 COPY --from=build /src/target/release/qbot /usr/local/bin/qbot
 COPY crates/qbot-config/defaults.toml /usr/share/qbot/defaults.toml
+# The license of the Chinese font compiled into the binary, which must travel with it.
+COPY crates/qbot-typst/fonts/OFL.txt /usr/share/qbot/NotoSansSC-OFL.txt
 
 # Where the process looks for things. Override with -e or in the compose file; every path is
 # also a mount point, so the layout never needs restructuring.

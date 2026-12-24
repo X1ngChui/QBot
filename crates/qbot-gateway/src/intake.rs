@@ -1,4 +1,4 @@
-//! What the pipeline needs from the archive.
+//! What the pipeline and the delivery need from the archive.
 
 use async_trait::async_trait;
 use qbot_agent::EnvError;
@@ -53,6 +53,14 @@ pub trait Intake: Send + Sync {
         message: MessageId,
         author: Option<AccountId>,
     ) -> Result<bool, EnvError>;
+    /// Put `replacement` in place of the picture in the bot's own `ordinal`-th line, and forget
+    /// the reference to the picture. Returns the line's new text, `None` when it has no picture.
+    async fn replace_own_picture(
+        &self,
+        group: GroupId,
+        ordinal: u64,
+        replacement: &str,
+    ) -> Result<Option<String>, EnvError>;
 }
 
 #[async_trait]
@@ -98,6 +106,17 @@ impl Intake for PgArchive {
         author: Option<AccountId>,
     ) -> Result<bool, EnvError> {
         PgArchive::recall(self, group, message, author)
+            .await
+            .map_err(|e| EnvError(e.to_string()))
+    }
+
+    async fn replace_own_picture(
+        &self,
+        group: GroupId,
+        ordinal: u64,
+        replacement: &str,
+    ) -> Result<Option<String>, EnvError> {
+        PgArchive::replace_own_picture(self, group, ordinal, replacement)
             .await
             .map_err(|e| EnvError(e.to_string()))
     }

@@ -1,13 +1,13 @@
-//! `send_messages`: the only way the model speaks. One call sends one or more QQ messages, in
-//! order, so a reply can come as a few chat bubbles split where the model chooses. The model
-//! writes the same markers it reads in the chat; this module turns them into message segments,
-//! strictly, and explains any mistake.
+//! `send_messages`, how the model speaks, and what it shares with `send_typst`. One call sends one
+//! or more QQ messages, in order, so a reply can come as a few chat bubbles split where the model
+//! chooses. The model writes the same markers it reads in the chat; this module turns them into
+//! message segments, strictly, and explains any mistake.
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use qbot_agent::{
-    Delivery, DeliveryError, Effect, OutSegment, Tool, ToolCx, ToolError, ToolOutput,
+    Delivered, Delivery, DeliveryError, Effect, OutSegment, Tool, ToolCx, ToolError, ToolOutput,
 };
 use qbot_context::RefusalReason;
 use qbot_core::{MemberNo, MessageId};
@@ -21,27 +21,117 @@ pub struct SendArgs {
     pub messages: Vec<String>,
 }
 
+/// Sending as every tool that speaks does it: one count of messages for the run, and one way to
+/// report what went wrong.
 #[derive(Clone)]
-pub struct SendMessages {
-    delivery: Arc<dyn Delivery>,
+pub(crate) struct Sender {
+    pub(crate) delivery: Arc<dyn Delivery>,
     /// Messages one run may send. A product rule against flooding the group.
-    max_sends: u32,
+    pub(crate) max_sends: u32,
 }
+
+/// Why one message did not go out, or perhaps did not.
+pub(crate) enum SendFailure {
+    /// The run may send no more; the message was not tried.
+    Limit(ToolError),
+    Delivery(DeliveryError),
+}
+
+impl Sender {
+    /// Refuse a call with more messages than the run may still send, before it sends any.
+    pub(crate) fn check_left(&self, cx: &ToolCx<'_>, messages: usize) -> Result<(), ToolError> {
+        let left = self.max_sends.saturating_sub(cx.state.sends());
+        if messages > left as usize {
+            return Err(self.over_limit(left));
+        }
+        Ok(())
+    }
+
+    fn over_limit(&self, left: u32) -> ToolError {
+        ToolError::refused(
+            RefusalReason::LimitReached,
+            say(Text::SendMessagesLimit {
+                max: self.max_sends.to_string(),
+                left: left.to_string(),
+            }),
+        )
+    }
+
+    /// Send one message and wait for its echo. The count is always the messages that may be in
+    /// the group: one that never reached it neither counts against the limit nor makes the run
+    /// one that spoke.
+    pub(crate) async fn send(
+        &self,
+        cx: &ToolCx<'_>,
+        segments: Vec<OutSegment>,
+    ) -> Result<Delivered, SendFailure> {
+        if !cx.state.try_claim_send(self.max_sends) {
+            return Err(SendFailure::Limit(self.over_limit(0)));
+        }
+        match self.delivery.send(cx.group, segments).await {
+            Ok(delivered) => {
+                cx.state.note_observed(delivered.echo.message);
+                Ok(delivered)
+            }
+            Err(error) => {
+                if error.not_sent() {
+                    cx.state.release_send();
+                }
+                Err(SendFailure::Delivery(error))
+            }
+        }
+    }
+}
+
+/// What the model is told about a message that failed.
+pub(crate) fn problem(error: &DeliveryError) -> String {
+    match error {
+        DeliveryError::Rejected(reason) => say(Text::SendMessagesRejected {
+            reason: reason.clone(),
+        }),
+        DeliveryError::Unavailable(message) => message.clone(),
+        DeliveryError::Unconfirmed(_) => say(Text::SendMessagesUnconfirmed {}),
+    }
+}
+
+/// The tool error for a send that failed, saying `text`.
+pub(crate) fn failed(error: &DeliveryError, text: String) -> ToolError {
+    match error {
+        DeliveryError::Unavailable(_) => ToolError::Unavailable(text),
+        DeliveryError::Rejected(_) | DeliveryError::Unconfirmed(_) => ToolError::Failed(text),
+    }
+}
+
+/// The message `id` as something to quote: only one this run has seen.
+pub(crate) fn quote(cx: &ToolCx<'_>, id: i64) -> Result<OutSegment, ToolError> {
+    let message = MessageId::new(id).map_err(|_| {
+        ToolError::InvalidArguments(say(Text::SendMessagesNotMessageId { id: id.to_string() }))
+    })?;
+    if !cx.view.has_message(message) && !cx.state.was_shown(message) {
+        return Err(refused(say(Text::SendMessagesNoMessage {
+            id: id.to_string(),
+        })));
+    }
+    Ok(OutSegment::Reply(message))
+}
+
+#[derive(Clone)]
+pub struct SendMessages(Sender);
 
 impl std::fmt::Debug for SendMessages {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SendMessages")
-            .field("max_sends", &self.max_sends)
+            .field("max_sends", &self.0.max_sends)
             .finish_non_exhaustive()
     }
 }
 
 impl SendMessages {
     pub fn new(delivery: Arc<dyn Delivery>, max_sends: u32) -> Self {
-        Self {
+        Self(Sender {
             delivery,
             max_sends,
-        }
+        })
     }
 }
 
@@ -194,15 +284,7 @@ fn lower(cx: &ToolCx<'_>, text: &str) -> Result<Vec<OutSegment>, ToolError> {
                 if !pieces[..i].iter().all(blank) {
                     return Err(invalid(say(Text::SendMessagesReplyFirst {})));
                 }
-                let message = MessageId::new(*id).map_err(|_| {
-                    invalid(say(Text::SendMessagesNotMessageId { id: id.to_string() }))
-                })?;
-                if !cx.view.has_message(message) && !cx.state.was_shown(message) {
-                    return Err(refused(say(Text::SendMessagesNoMessage {
-                        id: id.to_string(),
-                    })));
-                }
-                OutSegment::Reply(message)
+                quote(cx, *id)?
             }
             Piece::Marker(Marker::Dice) => OutSegment::Dice,
             Piece::Marker(Marker::Rps) => OutSegment::Rps,
@@ -215,41 +297,19 @@ fn lower(cx: &ToolCx<'_>, text: &str) -> Result<Vec<OutSegment>, ToolError> {
 
 /// How sending a batch went wrong after it started: the messages before the failing one were
 /// sent, the failing one was not or perhaps was, and the rest were not tried.
-fn stopped(
-    cx: &ToolCx<'_>,
-    error: DeliveryError,
-    sent: Vec<String>,
-    failed: usize,
-    total: usize,
-) -> ToolError {
-    // A message that never reached the group neither counts against the limit nor makes the run
-    // one that spoke.
-    if error.not_sent() {
-        cx.state.release_send();
-    }
+fn stopped(error: &DeliveryError, sent: Vec<String>, at: usize, total: usize) -> ToolError {
     let mut lines = sent;
-    let problem = match &error {
-        DeliveryError::Rejected(reason) => say(Text::SendMessagesRejected {
-            reason: reason.clone(),
-        }),
-        DeliveryError::Unavailable(message) => message.clone(),
-        DeliveryError::Unconfirmed(_) => say(Text::SendMessagesUnconfirmed {}),
-    };
     lines.push(say(Text::SendMessagesFailed {
-        n: (failed + 1).to_string(),
-        problem,
+        n: (at + 1).to_string(),
+        problem: problem(error),
     }));
-    if failed + 1 < total {
+    if at + 1 < total {
         lines.push(say(Text::SendMessagesStopped {
-            from: (failed + 2).to_string(),
+            from: (at + 2).to_string(),
             to: total.to_string(),
         }));
     }
-    let text = lines.join("\n");
-    match error {
-        DeliveryError::Unavailable(_) => ToolError::Unavailable(text),
-        DeliveryError::Rejected(_) | DeliveryError::Unconfirmed(_) => ToolError::Failed(text),
-    }
+    failed(error, lines.join("\n"))
 }
 
 #[async_trait]
@@ -259,7 +319,7 @@ impl Tool for SendMessages {
 
     fn description(&self) -> String {
         say(Text::SendMessagesDescription {
-            max: self.max_sends.to_string(),
+            max: self.0.max_sends.to_string(),
         })
     }
 
@@ -292,39 +352,17 @@ impl Tool for SendMessages {
                 other => other,
             })?);
         }
-        let left = self.max_sends.saturating_sub(cx.state.sends());
-        if batch.len() > left as usize {
-            return Err(ToolError::refused(
-                RefusalReason::LimitReached,
-                say(Text::SendMessagesLimit {
-                    max: self.max_sends.to_string(),
-                    left: left.to_string(),
-                }),
-            ));
-        }
+        self.0.check_left(cx, batch.len())?;
         let total = batch.len();
         let mut sent = Vec::with_capacity(total);
         for (i, segments) in batch.into_iter().enumerate() {
-            // Checked above for the whole batch; claimed per message, so the count is always
-            // the messages that may be in the group.
-            if !cx.state.try_claim_send(self.max_sends) {
-                return Err(ToolError::refused(
-                    RefusalReason::LimitReached,
-                    say(Text::SendMessagesLimit {
-                        max: self.max_sends.to_string(),
-                        left: "0".into(),
-                    }),
-                ));
-            }
-            match self.delivery.send(cx.group, segments).await {
-                Ok(delivered) => {
-                    cx.state.note_observed(delivered.echo.message);
-                    sent.push(say(Text::SendMessagesSent {
-                        id: delivered.echo.message.get().to_string(),
-                        text: delivered.echo.text,
-                    }));
-                }
-                Err(error) => return Err(stopped(cx, error, sent, i, total)),
+            match self.0.send(cx, segments).await {
+                Ok(delivered) => sent.push(say(Text::SendMessagesSent {
+                    id: delivered.echo.message.get().to_string(),
+                    text: delivered.echo.text,
+                })),
+                Err(SendFailure::Limit(error)) => return Err(error),
+                Err(SendFailure::Delivery(error)) => return Err(stopped(&error, sent, i, total)),
             }
         }
         Ok(ToolOutput::text(sent.join("\n")))

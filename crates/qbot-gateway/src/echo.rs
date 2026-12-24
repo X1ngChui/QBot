@@ -14,9 +14,17 @@ use qbot_core::{GroupId, MessageId};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 
+/// The bot's own message as it was archived.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Echo {
+    pub line: ChatLine,
+    /// Its place in the group's archive.
+    pub ordinal: u64,
+}
+
 enum Slot {
-    Waiting(oneshot::Sender<ChatLine>),
-    Arrived(ChatLine, Instant),
+    Waiting(oneshot::Sender<Echo>),
+    Arrived(Echo, Instant),
 }
 
 #[derive(Default)]
@@ -38,7 +46,7 @@ impl EchoBoard {
     /// Record an archived bot line. Lines nobody waits for are kept for `keep` in case the
     /// action response is still on its way, then dropped, so the board stays bounded by the
     /// echo timeout rather than by uptime.
-    pub fn publish(&self, group: GroupId, message: MessageId, line: ChatLine, keep: Duration) {
+    pub fn publish(&self, group: GroupId, message: MessageId, echo: Echo, keep: Duration) {
         let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
         let now = Instant::now();
         slots.retain(|_, slot| match slot {
@@ -47,11 +55,11 @@ impl EchoBoard {
         });
         match slots.remove(&(group, message)) {
             Some(Slot::Waiting(tx)) => {
-                // A closed receiver means the waiter timed out; the line is already archived.
-                let _ = tx.send(line);
+                // A closed receiver means the waiter timed out; the message is already archived.
+                let _ = tx.send(echo);
             }
             _ => {
-                slots.insert((group, message), Slot::Arrived(line, now));
+                slots.insert((group, message), Slot::Arrived(echo, now));
             }
         }
     }
@@ -62,11 +70,11 @@ impl EchoBoard {
         group: GroupId,
         message: MessageId,
         timeout: Duration,
-    ) -> Option<ChatLine> {
+    ) -> Option<Echo> {
         let rx = {
             let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some(Slot::Arrived(line, _)) = slots.remove(&(group, message)) {
-                return Some(line);
+            if let Some(Slot::Arrived(echo, _)) = slots.remove(&(group, message)) {
+                return Some(echo);
             }
             let (tx, rx) = oneshot::channel();
             slots.insert((group, message), Slot::Waiting(tx));
