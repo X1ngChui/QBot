@@ -8,7 +8,7 @@ use qbot_llm::responses::sim::{SimServer, SimStep};
 use qbot_llm::responses::{ResponsesConfig, ResponsesProvider, RetryPolicy};
 use qbot_llm::{
     Content, ConvItem, Conversation, Message, Provider, ReasoningEffort, Request, Response, Role,
-    ToolChoice, ToolOutput, ToolSpec, ToolStatus,
+    ToolChoice, ToolOutput, ToolSpec,
 };
 use serde_json::json;
 
@@ -58,7 +58,6 @@ pub fn extend(conversation: &Conversation, response: &Response, result: &str) ->
     for call in response.calls() {
         items.push(ConvItem::ToolResult(ToolOutput {
             call_id: call.id.clone(),
-            status: ToolStatus::Ok,
             content: vec![Content::Text(result.into())],
         }));
     }

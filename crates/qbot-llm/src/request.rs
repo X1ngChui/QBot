@@ -1,6 +1,5 @@
 use async_trait::async_trait;
 
-use crate::capability::ProviderInfo;
 use crate::conversation::{Content, ConvItem, Conversation};
 use crate::error::LlmError;
 
@@ -15,9 +14,7 @@ pub struct ToolSpec {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToolChoice {
     Auto,
-    None,
     Required,
-    Named(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,25 +60,20 @@ impl std::fmt::Debug for Request<'_> {
 }
 
 /// Checks every adapter runs before touching the network. It protects only what the provider
-/// cannot enforce uniformly for us: the pairing invariant of our own transcript, and image
-/// input on providers that cannot carry it. Everything the provider itself rejects (unknown
+/// cannot enforce for us: the pairing invariant of our own transcript, and a media store
+/// for the images it names. Everything the provider itself rejects (unknown
 /// tool names, output limits, context size) is left to its typed error.
-pub fn validate_request(info: &ProviderInfo, request: &Request<'_>) -> Result<(), LlmError> {
+pub fn validate_request(request: &Request<'_>) -> Result<(), LlmError> {
     request.conversation.validate()?;
     let has_images = request.conversation.items().iter().any(|item| match item {
         ConvItem::Message(message) => message.content.iter().any(is_image),
         ConvItem::ToolResult(output) => output.content.iter().any(is_image),
         ConvItem::Assistant(_) => false,
     });
-    if has_images {
-        if !info.capabilities.image_input {
-            return Err(LlmError::Unsupported("image input"));
-        }
-        if request.media.is_none() {
-            return Err(LlmError::InvalidRequest(
-                "images require a media store".into(),
-            ));
-        }
+    if has_images && request.media.is_none() {
+        return Err(LlmError::InvalidRequest(
+            "images require a media store".into(),
+        ));
     }
     Ok(())
 }

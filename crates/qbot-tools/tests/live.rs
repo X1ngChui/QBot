@@ -17,7 +17,7 @@ use qbot_llm::responses::{
 use qbot_llm::search::{SearchDepth, TavilyConfig, TavilySearch};
 use qbot_llm::{
     Content, ConvItem, Conversation, FinishReason, Message, Provider, ReasoningEffort, Request,
-    Role, ToolChoice, ToolOutput as WireOutput, ToolStatus,
+    Role, ToolChoice, ToolOutput as WireOutput,
 };
 use qbot_tools::{WebSearchArgs, WebSearchTool};
 
@@ -143,7 +143,6 @@ async fn the_model_searches_the_web_and_answers_from_the_results() {
         assert!(result.starts_with("Web results for"), "{result}");
         items.push(ConvItem::ToolResult(WireOutput {
             call_id: call.id.clone(),
-            status: ToolStatus::Ok,
             content: vec![Content::Text(result.clone())],
         }));
     }

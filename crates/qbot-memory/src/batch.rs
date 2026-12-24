@@ -20,7 +20,7 @@ use qbot_context::{AssistantPart, AssistantTurn, ToolCall};
 use qbot_core::{CallId, UnixMillis};
 use qbot_llm::{
     Content, ConvItem, Conversation, FinishReason, LlmError, Message, Provider, ReasoningEffort,
-    Request, Role, ToolChoice, ToolOutput, ToolSpec, ToolStatus, Usage,
+    Request, Role, ToolChoice, ToolOutput, ToolSpec, Usage,
 };
 use qbot_wording::{Text, say};
 use schemars::JsonSchema;
@@ -686,7 +686,7 @@ impl BatchReader {
                 }
             };
             usage += response.usage;
-            model = response.meta.model.clone();
+            model = response.model.clone();
             let calls: Vec<ToolCall> = response.calls().cloned().collect();
             if calls.is_empty() && response.finish == FinishReason::Length {
                 if attempt < MAX_ATTEMPTS {
@@ -763,7 +763,6 @@ impl BatchReader {
                 for call_id in ids {
                     items.push(ConvItem::ToolResult(ToolOutput {
                         call_id,
-                        status: ToolStatus::Refused,
                         content: vec![Content::Text(reasons.clone())],
                     }));
                 }

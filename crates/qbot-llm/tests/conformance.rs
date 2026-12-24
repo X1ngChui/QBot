@@ -83,7 +83,7 @@ async fn a_broken_transcript_fails_the_same_way_before_any_network() {
 }
 
 #[tokio::test]
-async fn images_without_support_or_media_are_rejected_uniformly() {
+async fn images_without_a_media_store_are_rejected_uniformly() {
     for (name, provider) in all_providers(&[second_reply()]) {
         let tools = tools();
         let mut items = base_conversation().items().to_vec();
@@ -95,11 +95,10 @@ async fn images_without_support_or_media_are_rejected_uniformly() {
         }));
         let conv = Conversation::new(items);
         let err = provider.respond(request(&conv, &tools)).await.unwrap_err();
-        let supported = provider.info().capabilities.image_input;
-        match (supported, &err) {
-            (false, LlmError::Unsupported(_)) | (true, LlmError::InvalidRequest(_)) => {}
-            _ => panic!("{name}: unexpected {err:?}"),
-        }
+        assert!(
+            matches!(err, LlmError::InvalidRequest(_)),
+            "{name}: {err:?}"
+        );
     }
 }
 
@@ -141,7 +140,6 @@ async fn foreign_reasoning_and_hand_built_turns_are_rebuilt_from_parts() {
     items.push(ConvItem::Assistant(turn));
     items.push(ConvItem::ToolResult(qbot_llm::ToolOutput {
         call_id: CallId::new("call-a").unwrap(),
-        status: qbot_llm::ToolStatus::Ok,
         content: vec![Content::Text("ok".into())],
     }));
     let conv = Conversation::new(items);

@@ -602,7 +602,7 @@ async fn earlier_turns_are_never_rewritten_so_every_request_extends_the_last() {
     ];
     let h = harness(script);
     h.world.say(1, 1, "hello");
-    run_once(&h, addressed(1, 101)).await;
+    let report = run_once(&h, addressed(1, 101)).await;
 
     let recorded = h.fake.recorded();
     for pair in recorded.windows(2) {
@@ -613,9 +613,8 @@ async fn earlier_turns_are_never_rewritten_so_every_request_extends_the_last() {
             "an earlier request is an exact prefix of the next, so the provider cache keeps hitting"
         );
     }
-    let last = &recorded[3].conversation;
-    let all_ok = last.items().iter().all(|i| match i {
-        ConvItem::ToolResult(o) => o.status == qbot_llm::ToolStatus::Ok,
+    let all_ok = report.transcript.items().iter().all(|i| match i {
+        Item::ToolResult(r) => r.outcome == Outcome::Ok,
         _ => true,
     });
     assert!(all_ok);

@@ -365,21 +365,14 @@ pub async fn run(loaded: Loaded, options: Options) -> Result<(), RunError> {
         )
     })
     .map_err(|e| RunError::Tools(e.to_string()))?;
-    // The model may look at pictures itself only if it accepts images at all.
-    let (tools, media_store) = if provider.info().capabilities.image_input {
-        let store = Arc::new(ArchivedMedia::new(
-            Arc::new(archive.clone()),
-            fetcher.clone(),
-            config.media_config().max_image_bytes,
-        ));
-        let tools = tools
-            .with(OpenImages(store.clone()))
-            .map_err(|e| RunError::Tools(e.to_string()))?;
-        (tools, Some(store as Arc<dyn qbot_llm::MediaStore>))
-    } else {
-        tracing::info!("the text model takes no images, so open_images is not offered");
-        (tools, None)
-    };
+    let media_store = Arc::new(ArchivedMedia::new(
+        Arc::new(archive.clone()),
+        fetcher.clone(),
+        config.media_config().max_image_bytes,
+    ));
+    let tools = tools
+        .with(OpenImages(media_store.clone()))
+        .map_err(|e| RunError::Tools(e.to_string()))?;
 
     // Web search and page reading are offered only when a search provider is configured.
     let tools = if config.providers.search.enabled {
@@ -418,7 +411,7 @@ pub async fn run(loaded: Loaded, options: Options) -> Result<(), RunError> {
         clock: clock.clone(),
         limits: Default::default(),
         reasoning: config.reply_reasoning(),
-        media: media_store,
+        media: Some(media_store),
     });
     let supervisor = Supervisor::new(
         config.supervisor(),

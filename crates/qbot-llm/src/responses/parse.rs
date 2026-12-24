@@ -15,7 +15,6 @@ pub(crate) struct Parsed {
     pub finish: FinishReason,
     pub usage: Usage,
     pub model: String,
-    pub response_id: Option<String>,
 }
 
 pub(crate) fn parse_response(
@@ -162,7 +161,6 @@ pub(crate) fn parse_response(
             .and_then(Value::as_str)
             .unwrap_or(fallback_model)
             .to_owned(),
-        response_id: value.get("id").and_then(Value::as_str).map(str::to_owned),
     })
 }
 

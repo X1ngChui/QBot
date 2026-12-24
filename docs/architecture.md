@@ -52,8 +52,8 @@ from another; the one exception is the owners' `/stats global` totals (section 8
   append everything; repeat". Everything the model saw is an append-only, typed transcript, from
   which every request is derived and which is stored as it grows.
 - **Vendors at the edge.** Only `qbot-llm` names model providers, only `qbot-gateway` speaks
-  OneBot, only `qbot-store` speaks SQL. The runtime never branches on a vendor; differences are
-  typed capabilities.
+  OneBot, only `qbot-store` speaks SQL. The runtime never branches on a vendor; a difference
+  callers must know is a typed capability.
 - **Invariants in types and in one mutation path.** Platform ids are newtypes parsed at the
   boundary; closed sets are enums; the transcript has a single append function that enforces
   call/result pairing; the schema repeats every closed set and cross-column rule as a CHECK.
@@ -573,8 +573,7 @@ the `media_ref` row the platform reference came in.
 - **`open_images`** lets the model look at an archived picture itself, addressed by message and
   position as the chat shows it. The bytes are fetched again from the platform through the stored
   reference and kept in a 64 MiB in-memory cache for the runs in flight; this works while QQ still
-  serves the picture (NapCat's own file cache is cleaned nightly). It is offered only when the
-  text model takes images. DeepSeek takes images through
+  serves the picture (NapCat's own file cache is cleaned nightly). DeepSeek takes images through
   its Files API: the adapter keys uploads by `sha256(bytes)` (a request's image keys name pictures
   only within its own media store), uploads each picture once per process for its 30-day lifetime,
   and shares one upload between concurrent requests; the cache belongs to one provider instance,
@@ -660,8 +659,8 @@ the `media_ref` row the platform reference came in.
   state, so every call replays the whole conversation, which is what keeps the provider's
   prefix cache hitting. What it lacks the adapter absorbs: a developer message goes as a user
   message, and an image goes as an uploaded file.
-- **Capabilities are what callers decide by** (when a tool call can be forced, image input,
-  cache metrics); an unsupported request fails with `LlmError::Unsupported`.
+- **One capability** is declared for callers to decide by: when a tool call can be forced
+  (`ForcedToolChoice`). An unsupported request fails with `LlmError::Unsupported`.
 - **Reasoning items never leave the adapter**; a turn keeps the provider's raw output to echo back
   to the same provider.
 - **The output length is the provider's.** No request carries a local output cap: the provider

@@ -24,7 +24,7 @@ use qbot_llm::responses::{KeySource, ReqwestTransport, ResponsesConfig, Response
 use qbot_llm::{
     CacheUsage, Content, ConvItem, Conversation, Embedder, FinishReason, LlmError, LoadedMedia,
     MediaStore, Message, Provider, ReasoningEffort, Request, Response, Role, ToolChoice,
-    ToolOutput, ToolSpec, ToolStatus,
+    ToolOutput, ToolSpec,
 };
 use serde_json::json;
 
@@ -100,10 +100,9 @@ fn weather_tool() -> Vec<ToolSpec> {
 
 fn report(what: &str, response: &Response) {
     eprintln!(
-        "[{what}] model={} finish={:?} latency={:?} input={} output={} reasoning={:?} cache={:?} reported={} text={:?}",
-        response.meta.model,
+        "[{what}] model={} finish={:?} input={} output={} reasoning={:?} cache={:?} reported={} text={:?}",
+        response.model,
         response.finish,
-        response.meta.latency,
         response.usage.input_tokens,
         response.usage.output_tokens,
         response.usage.reasoning_tokens,
@@ -145,7 +144,6 @@ async fn a_plain_question_gets_a_text_answer_with_usage() {
     assert!(response.turn.text().to_lowercase().contains("paris"));
     assert_eq!(response.calls().count(), 0);
     assert_usage(&response);
-    assert!(response.meta.provider_response_id.is_some());
 }
 
 #[tokio::test]
@@ -184,7 +182,6 @@ async fn a_tool_call_and_its_result_continue_the_conversation_by_full_replay() {
     for call in &calls {
         items.push(ConvItem::ToolResult(ToolOutput {
             call_id: call.id.clone(),
-            status: ToolStatus::Ok,
             content: vec![Content::Text(
                 "Paris: 17 degrees Celsius, light rain, wind 12 km/h.".into(),
             )],
@@ -221,16 +218,13 @@ async fn a_failed_tool_result_is_understood() {
     for call in first.calls() {
         items.push(ConvItem::ToolResult(ToolOutput {
             call_id: call.id.clone(),
-            status: ToolStatus::Error,
             content: vec![Content::Text("the weather service is unavailable".into())],
         }));
     }
     let conv2 = Conversation::new(items);
-    let mut req = request(&conv2, &[]);
-    req.tool_choice = ToolChoice::None;
-    let second = provider.respond(req).await.unwrap();
+    let second = provider.respond(request(&conv2, &[])).await.unwrap();
     report("after failed tool", &second);
-    assert_eq!(second.calls().count(), 0, "tool_choice none is honoured");
+    assert_eq!(second.calls().count(), 0, "no tool is declared");
     let text = second.turn.text().to_lowercase();
     assert!(
         [
@@ -715,7 +709,7 @@ async fn tavily_rejects_a_wrong_key_as_an_authentication_error() {
 async fn deepseek_forces_tools_only_without_reasoning_and_cannot_return_to_reasoning() {
     let provider = deepseek();
     assert_eq!(
-        provider.info().capabilities.forced_tool_choice,
+        provider.info().forced_tool_choice,
         qbot_llm::ForcedToolChoice::WithoutReasoning
     );
     let tools = weather_tool();
@@ -744,7 +738,6 @@ async fn deepseek_forces_tools_only_without_reasoning_and_cannot_return_to_reaso
     for call in forced.calls() {
         items.push(ConvItem::ToolResult(ToolOutput {
             call_id: call.id.clone(),
-            status: ToolStatus::Ok,
             content: vec![Content::Text("Paris: 17 degrees, light rain.".into())],
         }));
     }

@@ -5,20 +5,19 @@
 
 use std::collections::{HashSet, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
 
 use async_trait::async_trait;
 use qbot_context::{AssistantPart, AssistantTurn, OpaqueReasoning, ToolCall};
 use qbot_core::CallId;
 use serde_json::Value;
 
-use crate::capability::{Capabilities, ForcedToolChoice, ProviderId, ProviderInfo, ReasoningInfo};
+use crate::capability::{ForcedToolChoice, ProviderId, ProviderInfo};
 use crate::conversation::{ConvItem, Conversation};
 use crate::error::LlmError;
 use crate::meter::{self, CallKind, Meter};
 use crate::provider::Provider;
 use crate::request::{Request, ToolChoice, validate_request};
-use crate::response::{CacheUsage, FinishReason, Response, ResponseMeta, Usage};
+use crate::response::{CacheUsage, FinishReason, Response, Usage};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum FakePart {
@@ -123,17 +122,7 @@ impl FakeProvider {
         let info = ProviderInfo {
             id: ProviderId::new("fake"),
             model: "fake-model".to_owned(),
-            capabilities: Capabilities {
-                reasoning: ReasoningInfo {
-                    produces: true,
-                    replay_required: false,
-                    visible_summary: true,
-                    effort_control: true,
-                },
-                image_input: false,
-                cache_metrics: true,
-                forced_tool_choice: ForcedToolChoice::Always,
-            },
+            forced_tool_choice: ForcedToolChoice::Always,
         };
         Self {
             info,
@@ -154,7 +143,7 @@ impl FakeProvider {
 
     /// Declare when forced tool choice is honored, as a real provider would.
     pub fn forced_tool_choice(mut self, forced: ForcedToolChoice) -> Self {
-        self.info.capabilities.forced_tool_choice = forced;
+        self.info.forced_tool_choice = forced;
         self
     }
 
@@ -175,7 +164,7 @@ impl FakeProvider {
     }
 
     fn run(&self, request: &Request<'_>) -> Result<Response, LlmError> {
-        validate_request(&self.info, request)?;
+        validate_request(request)?;
         let conversation = request.conversation;
         let mut inner = self.lock();
         inner.recorded.push(Recorded {
@@ -221,10 +210,8 @@ impl FakeProvider {
                 }
             });
         }
-        if matches!(
-            request.tool_choice,
-            ToolChoice::Required | ToolChoice::Named(_)
-        ) && !parts.iter().any(|p| matches!(p, AssistantPart::Call(_)))
+        if request.tool_choice == ToolChoice::Required
+            && !parts.iter().any(|p| matches!(p, AssistantPart::Call(_)))
         {
             return Err(LlmError::Protocol(
                 "fake script ignored a forced tool choice".into(),
@@ -259,11 +246,7 @@ impl FakeProvider {
                 reasoning_tokens: Some(0),
                 reported: true,
             },
-            meta: ResponseMeta {
-                model: self.info.model.clone(),
-                provider_response_id: None,
-                latency: Duration::ZERO,
-            },
+            model: self.info.model.clone(),
         };
         Ok(response)
     }

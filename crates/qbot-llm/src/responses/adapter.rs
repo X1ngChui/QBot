@@ -1,17 +1,17 @@
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::capability::{Capabilities, ForcedToolChoice, ProviderId, ProviderInfo, ReasoningInfo};
+use crate::capability::{ForcedToolChoice, ProviderId, ProviderInfo};
 use crate::error::LlmError;
 use crate::meter::{self, CallKind, Meter};
 use crate::provider::Provider;
 use crate::request::{Request, validate_request};
-use crate::response::{Response, ResponseMeta};
+use crate::response::Response;
 
 use super::ResponsesConfig;
 use super::parse::{parse_response, parse_usage};
@@ -46,23 +46,11 @@ impl std::fmt::Debug for ResponsesProvider {
 
 impl ResponsesProvider {
     pub fn new(cfg: ResponsesConfig, transport: Arc<dyn Transport>) -> Self {
-        let capabilities = Capabilities {
-            reasoning: ReasoningInfo {
-                produces: true,
-                replay_required: true,
-                visible_summary: false,
-                effort_control: true,
-            },
-            // Images go through the Files API; the adapter uploads them.
-            image_input: true,
-            cache_metrics: true,
-            // Measured against the live API: a forced tool choice is refused in thinking mode.
-            forced_tool_choice: ForcedToolChoice::WithoutReasoning,
-        };
         let info = ProviderInfo {
             id: ProviderId::new("deepseek"),
             model: cfg.model.clone(),
-            capabilities,
+            // Measured against the live API: a forced tool choice is refused in thinking mode.
+            forced_tool_choice: ForcedToolChoice::WithoutReasoning,
         };
         Self {
             info,
@@ -134,7 +122,7 @@ impl ResponsesProvider {
 
     /// Build and send the whole conversation.
     async fn dispatch(&self, request: &Request<'_>) -> Result<HttpResponse, LlmError> {
-        validate_request(&self.info, request)?;
+        validate_request(request)?;
         let images = self.load_images(request).await?;
         let body = build_body(&self.cfg, &self.info, request, &images)?;
         post_with_retry(&*self.transport, &self.cfg.retry, "/responses", &body).await
@@ -148,7 +136,6 @@ impl Provider for ResponsesProvider {
     }
 
     async fn respond(&self, request: Request<'_>) -> Result<Response, LlmError> {
-        let started = Instant::now();
         let call = async {
             // An answer whose tool call cannot be read is lost, not wrong: nothing ran, so the
             // same request is sent again, once, like any other failure that passes by itself.
@@ -174,11 +161,7 @@ impl Provider for ResponsesProvider {
                             turn: parsed.turn,
                             finish: parsed.finish,
                             usage: parsed.usage,
-                            meta: ResponseMeta {
-                                model: parsed.model,
-                                provider_response_id: parsed.response_id,
-                                latency: started.elapsed(),
-                            },
+                            model: parsed.model,
                         });
                     }
                 }

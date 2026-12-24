@@ -1,5 +1,4 @@
 use std::ops::AddAssign;
-use std::time::Duration;
 
 use qbot_context::AssistantTurn;
 use serde::{Deserialize, Serialize};
@@ -40,11 +39,6 @@ impl Usage {
             CacheUsage::NotReported => None,
         }
     }
-
-    pub fn uncached_input_tokens(&self) -> Option<u32> {
-        self.cached_tokens()
-            .map(|hit| self.input_tokens.saturating_sub(hit))
-    }
 }
 
 impl AddAssign for Usage {
@@ -81,19 +75,13 @@ pub enum FinishReason {
     Other(String),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ResponseMeta {
-    pub model: String,
-    pub provider_response_id: Option<String>,
-    pub latency: Duration,
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct Response {
     pub turn: AssistantTurn,
     pub finish: FinishReason,
     pub usage: Usage,
-    pub meta: ResponseMeta,
+    /// The model that answered, as the provider names it.
+    pub model: String,
 }
 
 impl Response {

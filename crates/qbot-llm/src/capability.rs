@@ -14,34 +14,6 @@ impl ProviderId {
     }
 }
 
-/// How the model's reasoning shows up, when it has any.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ReasoningInfo {
-    /// The model produces reasoning content at all.
-    pub produces: bool,
-    /// Reasoning items must be replayed for a tool loop to stay coherent. Adapters do this
-    /// themselves from the transcript; the upper layers only keep the parts.
-    pub replay_required: bool,
-    /// A human-readable summary is exposed (diagnostic only, never replayed).
-    pub visible_summary: bool,
-    /// [`ReasoningEffort`](crate::ReasoningEffort) changes behavior.
-    pub effort_control: bool,
-}
-
-/// What the callers of a provider decide by. Everything else (tool calls, the roles a
-/// conversation uses, replaying the conversation) every provider delivers, in its adapter.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Capabilities {
-    pub reasoning: ReasoningInfo,
-    /// Image content in messages and tool results.
-    pub image_input: bool,
-    /// Usage reports how many input tokens were served from the prompt cache.
-    pub cache_metrics: bool,
-    /// When `ToolChoice::Required` and `ToolChoice::Named` are honored. `Auto` and `None` always
-    /// are (`None` is emulated by declaring no tools).
-    pub forced_tool_choice: ForcedToolChoice,
-}
-
 /// Whether a provider can be made to call a tool. A property of each adapter and dialect,
 /// measured against the real API, not assumed from another API family.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,5 +35,6 @@ pub enum ForcedToolChoice {
 pub struct ProviderInfo {
     pub id: ProviderId,
     pub model: String,
-    pub capabilities: Capabilities,
+    /// When `ToolChoice::Required` is honored; `Auto` always is.
+    pub forced_tool_choice: ForcedToolChoice,
 }

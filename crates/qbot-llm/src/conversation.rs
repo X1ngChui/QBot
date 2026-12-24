@@ -37,20 +37,9 @@ pub struct Message {
     pub content: Vec<Content>,
 }
 
-/// How a tool call ended, kept as data so adapters never infer it from text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ToolStatus {
-    Ok,
-    Error,
-    Refused,
-    Interrupted,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolOutput {
     pub call_id: CallId,
-    pub status: ToolStatus,
     pub content: Vec<Content>,
 }
 
@@ -238,12 +227,6 @@ fn instruction_message(instruction: &Instruction) -> Message {
 }
 
 fn lower_result(result: &ToolResult, renderer: &dyn Renderer) -> ToolOutput {
-    let status = match result.outcome {
-        Outcome::Ok => ToolStatus::Ok,
-        Outcome::Error(_) => ToolStatus::Error,
-        Outcome::Refused(_) | Outcome::Skipped => ToolStatus::Refused,
-        Outcome::Interrupted => ToolStatus::Interrupted,
-    };
     let mut content = Vec::new();
     if let Some(note) = renderer.outcome_note(&result.outcome) {
         content.push(Content::Text(note));
@@ -254,7 +237,6 @@ fn lower_result(result: &ToolResult, renderer: &dyn Renderer) -> ToolOutput {
     }));
     ToolOutput {
         call_id: result.call_id.clone(),
-        status,
         content,
     }
 }

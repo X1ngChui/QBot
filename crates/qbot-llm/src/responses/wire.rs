@@ -38,12 +38,8 @@ pub(crate) fn build_body(
     request: &Request<'_>,
     images: &HashMap<String, String>,
 ) -> Result<Value, LlmError> {
-    let caps = &info.capabilities;
-    if matches!(
-        request.tool_choice,
-        ToolChoice::Required | ToolChoice::Named(_)
-    ) {
-        match caps.forced_tool_choice {
+    if request.tool_choice == ToolChoice::Required {
+        match info.forced_tool_choice {
             ForcedToolChoice::Always => {}
             ForcedToolChoice::WithoutReasoning
                 if request.reasoning == crate::ReasoningEffort::Off => {}
@@ -72,8 +68,7 @@ pub(crate) fn build_body(
         .as_object_mut()
         .ok_or_else(|| LlmError::Protocol("body is not an object".into()))?;
 
-    // `ToolChoice::None` is emulated by declaring no tools at all.
-    if !matches!(request.tool_choice, ToolChoice::None) && !request.tools.is_empty() {
+    if !request.tools.is_empty() {
         let tools: Vec<Value> = request
             .tools
             .iter()
@@ -88,17 +83,8 @@ pub(crate) fn build_body(
             })
             .collect();
         map.insert("tools".into(), Value::Array(tools));
-        match &request.tool_choice {
-            ToolChoice::Required => {
-                map.insert("tool_choice".into(), json!("required"));
-            }
-            ToolChoice::Named(name) => {
-                map.insert(
-                    "tool_choice".into(),
-                    json!({ "type": "function", "name": name }),
-                );
-            }
-            ToolChoice::Auto | ToolChoice::None => {}
+        if request.tool_choice == ToolChoice::Required {
+            map.insert("tool_choice".into(), json!("required"));
         }
     }
     let effort = match request.reasoning {

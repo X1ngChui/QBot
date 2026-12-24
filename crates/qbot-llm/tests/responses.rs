@@ -124,23 +124,6 @@ async fn forced_tool_choice_follows_capabilities() {
     req.reasoning = ReasoningEffort::Off;
     deepseek.respond(req).await.unwrap();
     assert_eq!(server.requests()[0]["tool_choice"], json!("required"));
-
-    let (server, standard) = sim_provider(sim_steps(&[first_reply(), second_reply()]));
-    let mut req = request(&conv, &tools);
-    req.tool_choice = ToolChoice::Named("send_message".into());
-    req.reasoning = ReasoningEffort::Off;
-    standard.respond(req).await.unwrap();
-    let body = &server.requests()[0];
-    assert_eq!(
-        body["tool_choice"],
-        json!({ "type": "function", "name": "send_message" })
-    );
-
-    // `None` is emulated by declaring no tools.
-    let mut req = request(&conv, &tools);
-    req.tool_choice = ToolChoice::None;
-    standard.respond(req).await.unwrap();
-    assert!(server.requests()[1].get("tools").is_none());
 }
 
 struct OneImage;
@@ -497,9 +480,8 @@ fn the_adapter_says_what_callers_decide_by() {
     let provider = ResponsesProvider::new(ResponsesConfig::new("m"), Arc::new(Hang));
     let info = provider.info();
     assert_eq!(info.id.as_str(), "deepseek");
-    assert!(info.capabilities.image_input && info.capabilities.cache_metrics);
     assert_eq!(
-        info.capabilities.forced_tool_choice,
+        info.forced_tool_choice,
         qbot_llm::ForcedToolChoice::WithoutReasoning
     );
 }

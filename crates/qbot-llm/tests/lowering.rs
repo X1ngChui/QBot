@@ -5,7 +5,7 @@ use qbot_context::{
     Item, Outcome, Part, Speaker, ToolCall, ToolResult, Transcript, project,
 };
 use qbot_core::{AccountId, CallId, MemberNo, MessageId, UnixMillis};
-use qbot_llm::{Content, ConvItem, Conversation, PlainRenderer, Role, ToolStatus};
+use qbot_llm::{Content, ConvItem, Conversation, PlainRenderer, Role};
 use serde_json::json;
 
 fn line(msg: i64, account: i64, text: &str) -> ChatLine {
@@ -90,14 +90,12 @@ fn a_run_lowers_to_a_valid_provider_conversation() {
             }
         })
         .collect();
-    assert_eq!(outputs[0].status, ToolStatus::Ok);
     assert_eq!(
         outputs[0].content,
         vec![Content::Text("long search output".into())],
         "history is never rewritten"
     );
-    assert_eq!(outputs[1].status, ToolStatus::Error);
-    assert_eq!(outputs[2].status, ToolStatus::Ok);
+    assert!(!outputs[1].content.is_empty(), "a failure is said in words");
     assert_eq!(outputs[2].content, vec![Content::Text("sent".into())]);
 }
 

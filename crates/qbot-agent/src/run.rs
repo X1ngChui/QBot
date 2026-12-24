@@ -332,20 +332,19 @@ impl Run<'_> {
         // A provider that forces tools only without reasoning gets this one turn without it.
         let mut reasoning = self.deps.reasoning;
         if *choice != ToolChoice::Auto
-            && info.capabilities.forced_tool_choice == ForcedToolChoice::WithoutReasoning
+            && info.forced_tool_choice == ForcedToolChoice::WithoutReasoning
         {
             self.reasoning_off = true;
         }
         if self.reasoning_off {
             reasoning = ReasoningEffort::Off;
         }
-        let choice = if *choice != ToolChoice::Auto
-            && info.capabilities.forced_tool_choice == ForcedToolChoice::Never
-        {
-            ToolChoice::Auto
-        } else {
-            choice.clone()
-        };
+        let choice =
+            if *choice != ToolChoice::Auto && info.forced_tool_choice == ForcedToolChoice::Never {
+                ToolChoice::Auto
+            } else {
+                choice.clone()
+            };
         let answer = loop {
             let view = project(&self.transcript)
                 .map_err(|e| self.environment("projecting the transcript", &e))?;

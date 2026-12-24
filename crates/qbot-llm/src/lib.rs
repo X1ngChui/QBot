@@ -28,10 +28,10 @@ pub mod responses;
 pub mod schema;
 pub mod search;
 
-pub use capability::{Capabilities, ForcedToolChoice, ProviderId, ProviderInfo, ReasoningInfo};
+pub use capability::{ForcedToolChoice, ProviderId, ProviderInfo};
 pub use conversation::{
     Content, ConvItem, Conversation, ConversationError, Message, PlainRenderer, Renderer, Role,
-    ToolOutput, ToolStatus,
+    ToolOutput,
 };
 pub use embedding::{Embedder, EmbedderInfo, Embeddings, FakeEmbedder, HttpEmbedder};
 pub use error::LlmError;
@@ -40,4 +40,4 @@ pub use provider::Provider;
 pub use request::{
     LoadedMedia, MediaStore, ReasoningEffort, Request, ToolChoice, ToolSpec, validate_request,
 };
-pub use response::{CacheUsage, FinishReason, Response, ResponseMeta, Usage};
+pub use response::{CacheUsage, FinishReason, Response, Usage};
